@@ -71,3 +71,11 @@ To compare two STLs side by side (say before and after a change), `tools/referen
 PrintMiiOut's code is licensed under the [GNU Affero General Public License v3.0](LICENSE). If you run a modified copy as a website, you need to offer its source code to the people who use it.
 
 Fonts, images and Mii artwork keep their own terms and are not covered by the AGPL. Rodin NTLG is a commercial font, the Mii characters, renders and favicon are based on Nintendo's Mii designs, and everything else is credited above.
+
+
+---
+
+## Contact
+
+- Email: quatricsoftware@gmail.com
+- Discord: https://discord.gg/GDsUqK498S
