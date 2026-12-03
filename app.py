@@ -484,6 +484,9 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
             api_params["data"] = _normalize_mii_data(data_text)
         else:
             return None, "No Mii data provided."
+        # The data rides in a GET URL; real Mii files are under 150 bytes.
+        if len(api_params["data"]) > 1024:
+            return None, "That doesn't look like Mii data (too large)."
 
     elif input_type == "qr":
         qr_text = request.form.get("qr_text", "").strip()
