@@ -611,7 +611,6 @@ def decode_qr_raw():
         decrypted = _decrypt_mii_qr_bytes(raw_bytes)
     except Exception as exc:
         return jsonify(error=f"QR decrypt error: {exc}"), 400
-    import base64
     return jsonify(
         data=decrypted.hex(),
         hex=decrypted.hex(),

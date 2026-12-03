@@ -690,7 +690,6 @@
             </div>
           </div>
           <div class="field" data-makes="stamp square-stamp" hidden>
-            <span class="label" id="sponge-label">Ink sponge</span>
             <div class="fit-head">
               <label class="label" for="sponge" id="sponge-label">Ink sponge room</label>
               <output id="sponge-value" for="sponge">None</output>
@@ -1122,15 +1121,17 @@
   showChoices();
 
   // ── File reader (data tab) ─────────────────────────────────────────────────
+  async function fileToBase64(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = '';
+    bytes.forEach(b => bin += String.fromCharCode(b));
+    return btoa(bin);
+  }
   let uploadedFileB64 = null;
   document.getElementById('data-file').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) { uploadedFileB64 = null; return; }
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let bin = '';
-    bytes.forEach(b => bin += String.fromCharCode(b));
-    uploadedFileB64 = btoa(bin);
+    uploadedFileB64 = await fileToBase64(file);
   });
 
   // ── QR decoding (client-side via jsQR, AES-CCM on the server) ─────────────
@@ -1557,7 +1558,7 @@
       } else if (activeTab === 'data') {
         const file = document.getElementById('data-file').files[0];
         const text = document.getElementById('data-text').value.trim();
-        if (file) data = btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())));
+        if (file) data = await fileToBase64(file);
         else if (text) data = pastedData(text);
       } else if (activeTab === 'qr') {
         data = qrDecodedData.value || null;

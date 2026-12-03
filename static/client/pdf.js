@@ -189,19 +189,19 @@ export class PdfDocument {
 	async previews(width = 1200, max = 4) {
 		if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') return [];
 		const bitmaps = new Map();
-		for (const im of this.images) {
-			const n = im.width * im.height;
-			const rgba = new Uint8ClampedArray(n * 4);
-			for (let i = 0; i < n; i++) {
-				const c = im.gray ? [im.color[i], im.color[i], im.color[i]] : [im.color[i * 3], im.color[i * 3 + 1], im.color[i * 3 + 2]];
-				rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2];
-				rgba[i * 4 + 3] = im.alpha ? im.alpha[i] : 255;
-			}
-			bitmaps.set(im.name, await createImageBitmap(new ImageData(rgba, im.width, im.height)));
-		}
 		const shapes = new Map(this.shapes.map(s => [s.name, s]));
 		const out = [];
 		try {
+			for (const im of this.images) {
+				const n = im.width * im.height;
+				const rgba = new Uint8ClampedArray(n * 4);
+				for (let i = 0; i < n; i++) {
+					const c = im.gray ? [im.color[i], im.color[i], im.color[i]] : [im.color[i * 3], im.color[i * 3 + 1], im.color[i * 3 + 2]];
+					rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2];
+					rgba[i * 4 + 3] = im.alpha ? im.alpha[i] : 255;
+				}
+				bitmaps.set(im.name, await createImageBitmap(new ImageData(rgba, im.width, im.height)));
+			}
 			for (const page of this.pages.slice(0, max)) {
 				const scale = width / page.w;
 				const canvas = new OffscreenCanvas(Math.round(page.w * scale), Math.round(page.h * scale));
