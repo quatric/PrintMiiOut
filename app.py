@@ -170,7 +170,7 @@ def _normalize_mii_data(val: bytes | str) -> str:
     if all(c in "0123456789abcdefABCDEF" for c in s) and len(s) % 2 == 0 and len(s) >= 32:
         return s.lower()
     try:
-        raw = base64.b64decode(s)
+        raw = base64.b64decode(s, validate=True)
         if len(raw) in (112, MII_QR_SWITCH2_LENGTH):
             try:
                 raw = _decrypt_mii_qr_bytes(raw)
