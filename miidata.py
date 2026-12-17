@@ -6,6 +6,7 @@ without rendering anything.
 Heights and builds run 0 to 127 in every format here, 64 being the middle
 of the editor's slider.
 """
+
 import base64
 
 AVERAGE = 64
@@ -99,7 +100,7 @@ def name(raw):
         return ""
     offset, size, encoding = at
     try:
-        text = raw[offset:offset + size].decode(encoding, errors="ignore")
+        text = raw[offset : offset + size].decode(encoding, errors="ignore")
     except Exception:
         return ""
     text = text.split("\x00", 1)[0]

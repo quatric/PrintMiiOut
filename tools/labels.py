@@ -16,6 +16,7 @@ sheet of labels either database has, less the cards, tabs and disk labels.
 LibreOffice: extras/source/labels/labels.xml in github.com/LibreOffice/core
 gLabels:     templates/avery-*-templates.xml in github.com/jimevins/glabels-qt
 """
+
 import json
 import re
 import sys
@@ -53,15 +54,35 @@ EXTRA_SKIP = re.compile(
 # whose sheet each one shares, per Avery's template compatibility lists.
 ALIAS = {
     "letter": {
-        "5195": "8195", "8168": "5168",
+        "5195": "8195",
+        "8168": "5168",
         # Name badges, eight to a sheet like 5395.
-        "41006": "5395", "5140": "5395", "5141": "5395", "5147": "5395", "5153": "5395",
+        "41006": "5395",
+        "5140": "5395",
+        "5141": "5395",
+        "5147": "5395",
+        "5153": "5395",
     },
     "a4": {
-        "L7962": "L7162", "LR7162": "L7162", "L7963": "L7163", "L7965": "L7165", "L7966": "L7166",
-        "L7973": "L7173", "L7173B": "L7173", "LR7167": "L7167", "LR7168": "L7168", "J8169": "L7169",
-        "E3210": "J8658", "E3211": "L7651", "E3212": "L7163", "E3213": "L7164", "L7632": "L4732",
-        "3663": "3666", "3656": "3652", "3654": "3653", "3483": "C2361",
+        "L7962": "L7162",
+        "LR7162": "L7162",
+        "L7963": "L7163",
+        "L7965": "L7165",
+        "L7966": "L7166",
+        "L7973": "L7173",
+        "L7173B": "L7173",
+        "LR7167": "L7167",
+        "LR7168": "L7168",
+        "J8169": "L7169",
+        "E3210": "J8658",
+        "E3211": "L7651",
+        "E3212": "L7163",
+        "E3213": "L7164",
+        "L7632": "L4732",
+        "3663": "3666",
+        "3656": "3652",
+        "3654": "3653",
+        "3483": "C2361",
     },
 }
 
@@ -139,8 +160,9 @@ def libreoffice(path):
             if f[0] != "S":
                 continue
             v = [int(x) / 100 for x in f[1:]]
-            g = dict(shape="rect", w=v[2], h=v[3], r=None, cols=int(f[7]), rows=int(f[8]), x=v[4], y=v[5], dx=v[0],
-                     dy=v[1])
+            g = dict(
+                shape="rect", w=v[2], h=v[3], r=None, cols=int(f[7]), rows=int(f[8]), x=v[4], y=v[5], dx=v[0], dy=v[1]
+            )
             if abs(v[8] - PAPER[paper][0]) > 1 or abs(v[9] - PAPER[paper][1]) > 1:
                 continue
             part, _, desc = label.findtext("name").partition(" ")
@@ -191,8 +213,14 @@ def glabels(paths):
             else:
                 continue
             L = layouts[0]
-            g.update(cols=int(L.get("nx")), rows=int(L.get("ny")), x=length(L.get("x0")), y=length(L.get("y0")),
-                     dx=length(L.get("dx")), dy=length(L.get("dy")))
+            g.update(
+                cols=int(L.get("nx")),
+                rows=int(L.get("ny")),
+                x=length(L.get("x0")),
+                y=length(L.get("y0")),
+                dx=length(L.get("dx")),
+                dy=length(L.get("dy")),
+            )
             out[paper].setdefault(t.get("part"), []).append(g)
             out["desc"].setdefault(t.get("part"), (t.get("_description") or t.get("description") or "").capitalize())
     for part, to in equiv.items():
@@ -231,7 +259,9 @@ def key(g):
 
 
 def kind(desc):
-    return "N" if re.search(r"Badge", desc, re.I) else "A" if re.search(r"Address|Shipping|Mailing", desc, re.I) else "O"
+    return (
+        "N" if re.search(r"Badge", desc, re.I) else "A" if re.search(r"Address|Shipping|Mailing", desc, re.I) else "O"
+    )
 
 
 def extras(paper, lo, gl, groups):
@@ -248,7 +278,14 @@ def extras(paper, lo, gl, groups):
         for part, cands in db[paper].items():
             desc = gl["desc"].get(part) or lo["desc"].get(part) or "Label"
             base = part.split(".")[0]  # gLabels' 3274.1, .2: one sheet's kinds
-            if part in have or base in have or SKIP.search(desc) or EXTRA_SKIP.search(desc) or SKIP.search(part) or MINI.match(base):
+            if (
+                part in have
+                or base in have
+                or SKIP.search(desc)
+                or EXTRA_SKIP.search(desc)
+                or SKIP.search(part)
+                or MINI.match(base)
+            ):
                 continue
             g = cands[0]
             if g["shape"] == "rect" and re.search(r"Round|Circ|Kreis|\brund", desc, re.I):
@@ -282,7 +319,9 @@ def main(lo_path, gl_paths):
                 # Its own name, the part it copies, or without the letters
                 # (LibreOffice files Zweckform's L4784 as 4784).
                 # LibreOffice first, which measures Avery's own templates.
-                names = [n for n in (part, ALIAS[paper].get(part), re.sub(r"^[A-Z]+", "", part), gl["equiv"].get(part)) if n]
+                names = [
+                    n for n in (part, ALIAS[paper].get(part), re.sub(r"^[A-Z]+", "", part), gl["equiv"].get(part)) if n
+                ]
                 cands = [c for db in (lo, gl) for n in names for c in db[paper].get(n, []) if fits(c, want, paper)]
                 if cands:
                     g = dict(cands[0])
@@ -297,7 +336,9 @@ def main(lo_path, gl_paths):
             elif g["shape"] == "rect" and ("Oval" in desc or (known and known[0]["shape"] == "oval")):
                 g["shape"] = "oval"
             if g["r"] is None:
-                g["r"] = known[0]["r"] if known and known[0]["shape"] == "rect" else (0 if g["shape"] != "rect" else 1.5)
+                g["r"] = (
+                    known[0]["r"] if known and known[0]["shape"] == "rect" else (0 if g["shape"] != "rect" else 1.5)
+                )
             g = sheet(g, paper)
             entry = groups.setdefault(key(g), dict(parts=[], desc=desc, kind=kind, **g))
             for part in parts:
