@@ -12,6 +12,7 @@ matrices) and the skinned meshes, with:
     the pose needs no animation, and no animations at all.
 The body is then scaled per Mii at runtime, exactly as miibody.py does.
 """
+
 import json
 import os
 import struct
@@ -27,9 +28,14 @@ def bake(src, dst, pose="Finish"):
     glb = miibody.GLB(src)
     j = glb.json
     nodes = j["nodes"]
-    trs = [[np.array(n.get("translation", (0.0, 0.0, 0.0)), dtype=np.float64),
+    trs = [
+        [
+            np.array(n.get("translation", (0.0, 0.0, 0.0)), dtype=np.float64),
             np.array(n.get("rotation", (0.0, 0.0, 0.0, 1.0)), dtype=np.float64),
-            np.array(n.get("scale", (1.0, 1.0, 1.0)), dtype=np.float64)] for n in nodes]
+            np.array(n.get("scale", (1.0, 1.0, 1.0)), dtype=np.float64),
+        ]
+        for n in nodes
+    ]
     miibody.Body._apply_pose(glb, trs, pose)
 
     blob = bytearray()
@@ -44,8 +50,7 @@ def bake(src, dst, pose="Finish"):
             view["target"] = target
         blob.extend(array.tobytes())
         views.append(view)
-        acc = {"bufferView": len(views) - 1, "componentType": component,
-               "count": int(array.shape[0]), "type": kind}
+        acc = {"bufferView": len(views) - 1, "componentType": component, "count": int(array.shape[0]), "type": kind}
         if minmax:
             acc["min"] = array.min(axis=0).tolist()
             acc["max"] = array.max(axis=0).tolist()
@@ -69,8 +74,7 @@ def bake(src, dst, pose="Finish"):
     out_skins = []
     for skin in j["skins"]:
         ibm = glb.accessor(skin["inverseBindMatrices"]).astype(np.float32)
-        out_skins.append({"joints": skin["joints"],
-                          "inverseBindMatrices": add(ibm, kind="MAT4", component=5126)})
+        out_skins.append({"joints": skin["joints"], "inverseBindMatrices": add(ibm, kind="MAT4", component=5126)})
 
     out_meshes = []
     for i, n in enumerate(nodes):
@@ -84,15 +88,17 @@ def bake(src, dst, pose="Finish"):
             weights = glb.accessor(a["WEIGHTS_0"]).astype(np.float32)
             weights /= np.maximum(weights.sum(axis=1, keepdims=True), 1e-12)
             index = glb.accessor(prim["indices"]).astype(np.uint16).reshape(-1, 1)
-            prims.append({
-                "attributes": {
-                    "POSITION": add(pos, 34962, "VEC3", 5126, minmax=True),
-                    "JOINTS_0": add(joints, 34962, "VEC4", 5123),
-                    "WEIGHTS_0": add(weights, 34962, "VEC4", 5126),
-                },
-                "indices": add(index, 34963, "SCALAR", 5123),
-                "mode": 4,
-            })
+            prims.append(
+                {
+                    "attributes": {
+                        "POSITION": add(pos, 34962, "VEC3", 5126, minmax=True),
+                        "JOINTS_0": add(joints, 34962, "VEC4", 5123),
+                        "WEIGHTS_0": add(weights, 34962, "VEC4", 5126),
+                    },
+                    "indices": add(index, 34963, "SCALAR", 5123),
+                    "mode": 4,
+                }
+            )
         out_meshes.append({"name": n.get("name", f"mesh{i}"), "primitives": prims})
         out_nodes[i]["mesh"] = len(out_meshes) - 1
         out_nodes[i]["skin"] = n["skin"]

@@ -22,6 +22,7 @@ so tools/reference can check it against FFL.js's own render.
 Everything here is numpy and the standard library, and it maps one to one
 onto the C++ port.
 """
+
 import json
 import struct
 
@@ -34,18 +35,25 @@ HEAD_TO_BODY = 7.0
 ROOT_BONE = "skl_root"
 HEAD_BONE = "head"
 YXZ_BONES = {"arm_l1", "arm_l2", "arm_r1", "arm_r2", "elbow_l", "elbow_r"}
-SCALAR_BONES = {"wrist_l", "wrist_r", "shoulder_l", "shoulder_r",
-                "ankle_l", "ankle_r", "knee_l", "knee_r"}
+SCALAR_BONES = {"wrist_l", "wrist_r", "shoulder_l", "shoulder_r", "ankle_l", "ankle_r", "knee_l", "knee_r"}
 Y_MIN_1_BONES = {"head"}
 UNSCALED_BONES = {"all_root", "body"}
 
 # Limb bones and the bone each one points at. Hands and feet end at a bone
 # with nothing after it, and are held to a sphere around it instead.
 LIMB_SEGMENTS = {
-    "arm_l1": "arm_l2", "arm_l2": "wrist_l", "elbow_l": "wrist_l",
-    "arm_r1": "arm_r2", "arm_r2": "wrist_r", "elbow_r": "wrist_r",
-    "foot_l1": "foot_l2", "foot_l2": "ankle_l", "knee_l": "ankle_l",
-    "foot_r1": "foot_r2", "foot_r2": "ankle_r", "knee_r": "ankle_r",
+    "arm_l1": "arm_l2",
+    "arm_l2": "wrist_l",
+    "elbow_l": "wrist_l",
+    "arm_r1": "arm_r2",
+    "arm_r2": "wrist_r",
+    "elbow_r": "wrist_r",
+    "foot_l1": "foot_l2",
+    "foot_l2": "ankle_l",
+    "knee_l": "ankle_l",
+    "foot_r1": "foot_r2",
+    "foot_r2": "ankle_r",
+    "knee_r": "ankle_r",
 }
 LIMB_ENDS = {"wrist_l", "wrist_r", "ankle_l", "ankle_r"}
 
@@ -72,6 +80,7 @@ def body_scale(height, build):
 # GLB reading
 # ---------------------------------------------------------------------------
 
+
 class GLB:
     def __init__(self, path):
         with open(path, "rb") as fh:
@@ -84,7 +93,7 @@ class GLB:
         self.bin = b""
         while at < len(data):
             size, kind = struct.unpack_from("<I4s", data, at)
-            chunk = data[at + 8:at + 8 + size]
+            chunk = data[at + 8 : at + 8 + size]
             if kind == b"JSON":
                 self.json = json.loads(chunk)
             elif kind == b"BIN\x00":
@@ -116,11 +125,13 @@ def _quat_matrix(q):
     x, y, z, w = q
     n = x * x + y * y + z * z + w * w
     s = 2.0 / n if n else 0.0
-    return np.array((
-        (1 - s * (y * y + z * z), s * (x * y - z * w), s * (x * z + y * w)),
-        (s * (x * y + z * w), 1 - s * (x * x + z * z), s * (y * z - x * w)),
-        (s * (x * z - y * w), s * (y * z + x * w), 1 - s * (x * x + y * y)),
-    ))
+    return np.array(
+        (
+            (1 - s * (y * y + z * z), s * (x * y - z * w), s * (x * z + y * w)),
+            (s * (x * y + z * w), 1 - s * (x * x + z * z), s * (y * z - x * w)),
+            (s * (x * z - y * w), s * (y * z + x * w), 1 - s * (x * x + y * y)),
+        )
+    )
 
 
 def _trs(t, r, s):
@@ -133,6 +144,7 @@ def _trs(t, r, s):
 # ---------------------------------------------------------------------------
 # The posed, scaled body
 # ---------------------------------------------------------------------------
+
 
 class Body:
     """A body GLB posed with one of its clips and scaled for a Mii.
@@ -154,9 +166,14 @@ class Body:
                 parent[c] = i
         self.parent = parent
 
-        trs = [[np.array(n.get("translation", (0.0, 0.0, 0.0)), dtype=np.float64),
+        trs = [
+            [
+                np.array(n.get("translation", (0.0, 0.0, 0.0)), dtype=np.float64),
                 np.array(n.get("rotation", (0.0, 0.0, 0.0, 1.0)), dtype=np.float64),
-                np.array(n.get("scale", (1.0, 1.0, 1.0)), dtype=np.float64)] for n in nodes]
+                np.array(n.get("scale", (1.0, 1.0, 1.0)), dtype=np.float64),
+            ]
+            for n in nodes
+        ]
         if pose:
             self._apply_pose(glb, trs, pose)
         local = [_trs(*t) for t in trs]
@@ -209,7 +226,7 @@ class Body:
                 out = np.zeros((len(pos), 3))
                 for k in range(ji.shape[1]):
                     m = bone_mats[ji[:, k]]
-                    out += w[:, k:k + 1] * np.einsum("nij,nj->ni", m, ph)[:, :3]
+                    out += w[:, k : k + 1] * np.einsum("nij,nj->ni", m, ph)[:, :3]
                 self.parts.append((n.get("name", f"node{i}"), out, tris))
                 self.dominant.append(ji[np.arange(len(ji)), w.argmax(axis=1)])
 
@@ -364,5 +381,7 @@ if __name__ == "__main__":
     a = ap.parse_args()
     body = Body(a.glb, a.height, a.build, a.pose)
     write_stl(a.out, body.in_head_frame(upright=not a.tilt))
-    print(f"scale {np.round(body.scale, 4).tolist()} head at {np.round(body.head[:3, 3], 3).tolist()} "
-          f"tilted {body.head_tilt():.2f} deg")
+    print(
+        f"scale {np.round(body.scale, 4).tolist()} head at {np.round(body.head[:3, 3], 3).tolist()} "
+        f"tilted {body.head_tilt():.2f} deg"
+    )

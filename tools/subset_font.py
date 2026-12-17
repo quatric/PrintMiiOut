@@ -9,6 +9,7 @@ notes). The browser fetches it only when there is text to letter.
 
 The result stays an OpenType (CFF) font, which stb_truetype reads in the core.
 """
+
 import sys
 
 from fontTools import subset
