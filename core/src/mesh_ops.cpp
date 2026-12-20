@@ -362,15 +362,26 @@ void solidify(Mesh& m, double thickness, double offset) {
 		s.v[V + i] = m.v[i] - n[i] * in;
 	}
 	s.f.reserve(m.f.size() * 2 + 64);
-	for (const Tri& t : m.f) s.f.push_back(t);
-	for (const Tri& t : m.f) s.f.push_back({t[0] + V, t[2] + V, t[1] + V});
+	for (const Tri& t : m.f) {
+		if (thickness >= 0) s.f.push_back(t);
+		else s.f.push_back({t[0], t[2], t[1]});
+	}
+	for (const Tri& t : m.f) {
+		if (thickness >= 0) s.f.push_back({t[0] + V, t[2] + V, t[1] + V});
+		else s.f.push_back({t[0] + V, t[1] + V, t[2] + V});
+	}
 	for (size_t i = 0; i < he.size();) {
 		size_t j = i;
 		while (j < he.size() && he[j].key == he[i].key) j++;
 		if (j - i == 1) {
 			int a = he[i].from, b = he[i].to;
-			s.f.push_back({b, a, a + V});
-			s.f.push_back({b, a + V, b + V});
+			if (thickness >= 0) {
+				s.f.push_back({b, a, a + V});
+				s.f.push_back({b, a + V, b + V});
+			} else {
+				s.f.push_back({a, b, b + V});
+				s.f.push_back({a, b + V, a + V});
+			}
 		}
 		i = j;
 	}

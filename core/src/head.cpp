@@ -52,6 +52,7 @@ Ink inkOf(const RGBA& p, const RGBA& q, const RGBA& r) {
 }
 
 double percentile(std::vector<double> x, double p) {
+	if (x.empty()) return 0.0;
 	std::sort(x.begin(), x.end());
 	double pos = p / 100.0 * double(x.size() - 1);
 	size_t lo = size_t(std::floor(pos)), hi = std::min(lo + 1, x.size() - 1);

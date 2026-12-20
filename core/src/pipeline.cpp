@@ -394,6 +394,7 @@ Mesh splitFigure(std::vector<Mesh>& headParts, Mesh& body, const Body& skeleton,
 		double headBottom = 1e300;
 		for (const V3& p : headParts[0].v)
 			if (std::hypot(p.x - cx, p.y - cy) < 1.3 * radius) headBottom = std::min(headBottom, p.z);
+		if (headBottom > 1e299) headBottom = neckTop;
 		double z = headBottom + std::min(0.5 * std::max(neckTop - headBottom, 0.0), 0.06 * unit);
 		j.point = V3(cx, cy, z);
 		j.normal = V3(0, 0, 1);
@@ -415,6 +416,7 @@ Mesh splitFigure(std::vector<Mesh>& headParts, Mesh& body, const Body& skeleton,
 		double hem = 1e300;
 		for (size_t i = 0; i < body.v.size(); i++)
 			if (torso[i]) hem = std::min(hem, body.v[i].z);
+		if (hem > 1e299) throw std::runtime_error("split: the body has no torso");
 		j.point = V3(0, 0, hem - 0.01 * unit);
 		j.normal = V3(0, 0, -1);
 		if (!cutOff(body, j.point, j.normal, tagged(kTagLegs), none, legs, j.outlines))
@@ -743,6 +745,7 @@ Mesh bobblehead(std::vector<Mesh>& headParts, Mesh& body, double unit, const Opt
 	double headBottom = 1e300;
 	for (const V3& p : headParts[0].v)
 		if (std::hypot(p.x - cx, p.y - cy) < 1.3 * neckRadius) headBottom = std::min(headBottom, p.z);
+	if (headBottom > 1e299) headBottom = neckBase;
 
 	// Lift the head clear of the shoulders, as little as it can be: the head
 	// sits down in the collar, so round the neck the collar is sunk to clear
@@ -1533,7 +1536,8 @@ std::vector<uint8_t> generate(Bytes headBytes, Bytes maskBytes, Bytes bodyBytes,
 				}
 				Mesh placed = all;  // where it was made, before it was set down on the bed
 				for (V3& p : placed.v) p.z += dropped;
-				sheet.reach = 1.5 * unit / o.voxelsPerHead;
+				const double vph = (std::isfinite(o.voxelsPerHead) && o.voxelsPerHead > 0) ? o.voxelsPerHead : 240.0;
+				sheet.reach = 1.5 * unit / vph;
 				*o.mmu = export3MF(all, paintFaces(placed, src, &sheet), o.mmuSlots);
 				tick("paint");
 			}

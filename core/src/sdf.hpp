@@ -39,6 +39,7 @@ inline double roundRect(double x, double y, double hx, double hy, double r) {
 
 /** Smooth union and intersection, blending over k. */
 inline double smin(double a, double b, double k) {
+	if (k <= 0) return std::min(a, b);
 	double h = std::clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
 	return b * (1 - h) + a * h - k * h * (1 - h);
 }

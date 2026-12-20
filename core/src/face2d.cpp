@@ -87,7 +87,7 @@ FaceArt drawFace(const std::vector<FacePart>& parts, double px, double line, dou
 	const float kFar = std::numeric_limits<float>::max();
 	std::vector<float> depth(size_t(W) * H, kFar);  // y: the viewer is at -y
 	// Which part shows at each pixel, for a hat's own pattern.
-	std::vector<int16_t> shown(size_t(W) * H, -1);
+	std::vector<int> shown(size_t(W) * H, -1);
 
 	// The opaque parts, nearest wins.
 	for (size_t pi = 0; pi < parts.size(); pi++) {
@@ -103,7 +103,7 @@ FaceArt drawFace(const std::vector<FacePart>& parts, double px, double line, dou
 				if (y < depth[k]) {
 					depth[k] = y;
 					group.a[k] = gid;
-					shown[k] = int16_t(pi);
+					shown[k] = int(pi);
 				}
 			});
 		}

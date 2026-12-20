@@ -170,7 +170,7 @@ void tidy(Mask& m, double minArea) {
 	if (m.empty()) return;
 	const double cellArea = m.px * m.px;
 	std::vector<int> label(m.a.size(), -1);
-	std::vector<int> stack;
+	std::vector<size_t> stack;
 	for (int pass = 0; pass < 2; pass++) {
 		const uint8_t want = pass == 0 ? 1 : 0;
 		std::fill(label.begin(), label.end(), -1);
@@ -180,10 +180,10 @@ void tidy(Mask& m, double minArea) {
 				if (label[s] >= 0 || (m.a[s] != 0) != (want != 0)) continue;
 				std::vector<size_t> members;
 				bool edge = false;
-				stack.assign(1, int(s));
+				stack.assign(1, s);
 				label[s] = 1;
 				while (!stack.empty()) {
-					size_t c = size_t(stack.back());
+					size_t c = stack.back();
 					stack.pop_back();
 					members.push_back(c);
 					int i = int(c % m.w), j = int(c / m.w);
@@ -194,7 +194,7 @@ void tidy(Mask& m, double minArea) {
 						size_t n = size_t(q[1]) * m.w + q[0];
 						if (label[n] >= 0 || (m.a[n] != 0) != (want != 0)) continue;
 						label[n] = 1;
-						stack.push_back(int(n));
+						stack.push_back(n);
 					}
 				}
 				// Specks of ink go; so do pinholes in it, but never the paper
