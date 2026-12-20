@@ -158,6 +158,7 @@ def _ver3_to_charinfo(ver3: bytes, colors: bytes) -> bytes:
 def _normalize_mii_data(val: bytes | str) -> str:
     """Normalize any binary Mii file (.miigx, .mii, .ffsd) or base64/hex string to lowercase hex."""
     import base64
+    from urllib.parse import unquote
 
     if isinstance(val, bytes):
         raw = val
@@ -168,12 +169,21 @@ def _normalize_mii_data(val: bytes | str) -> str:
                 pass
         return raw.hex()
     s = val.strip()
-    if "data=" in s:
-        s = s.split("data=")[-1].split("&")[0]
-    if all(c in "0123456789abcdefABCDEF" for c in s) and len(s) % 2 == 0 and len(s) >= 32:
-        return s.lower()
+    m = re.search(r"[?&]data=([^&\s]+)", s)
+    if m:
+        s = m.group(1)
+    elif s.startswith("data="):
+        s = s[5:].split("&")[0]
     try:
-        raw = base64.b64decode(s, validate=True)
+        s = unquote(s)
+    except Exception:
+        pass
+    compact = "".join(s.split())
+    if all(c in "0123456789abcdefABCDEF" for c in compact) and len(compact) % 2 == 0 and len(compact) >= 32:
+        return compact.lower()
+    try:
+        b64 = compact.replace("-", "+").replace("_", "/")
+        raw = base64.b64decode(b64 + "=" * (-len(b64) % 4), validate=True)
         if len(raw) in (112, MII_QR_SWITCH2_LENGTH):
             try:
                 raw = _decrypt_mii_qr_bytes(raw)
@@ -181,7 +191,7 @@ def _normalize_mii_data(val: bytes | str) -> str:
                 pass
         return raw.hex()
     except Exception:
-        return s
+        return compact
 
 
 def _decode_qr_image(file_stream) -> bytes:
@@ -523,10 +533,12 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
             import base64
 
             try:
-                if len(qr_text) % 2 == 0 and all(c in "0123456789abcdefABCDEF" for c in qr_text):
-                    raw_bytes = bytes.fromhex(qr_text)
+                compact = "".join(qr_text.split())
+                if len(compact) % 2 == 0 and all(c in "0123456789abcdefABCDEF" for c in compact):
+                    raw_bytes = bytes.fromhex(compact)
                 else:
-                    raw_bytes = base64.b64decode(qr_text)
+                    b64 = compact.replace("-", "+").replace("_", "/")
+                    raw_bytes = base64.b64decode(b64 + "=" * (-len(b64) % 4))
             except Exception:
                 return None, "Invalid hex or base64 QR data pasted."
         else:
@@ -539,7 +551,10 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
 
         import base64
 
-        api_params["data"] = base64.b64encode(decrypted).decode()
+        encoded = base64.b64encode(decrypted).decode()
+        if len(encoded) > 1024:
+            return None, "That doesn't look like Mii QR data (too large)."
+        api_params["data"] = encoded
 
     else:
         return None, "Unknown input type."
@@ -633,12 +648,13 @@ def resolve():
 @app.route("/decode-qr-raw", methods=["POST"])
 def decode_qr_raw():
     """Accept raw binary QR bytes already extracted client-side by jsQR.
-    Runs AES-CCM decryption and returns the result as base64.
-    This is the primary path for the new client-side QR flow."""
+    Runs AES-CCM decryption and returns the result as hex."""
     qr_raw = request.files.get("qr_raw")
     if not qr_raw:
         return jsonify(error="No binary data uploaded."), 400
     raw_bytes = qr_raw.read()
+    if len(raw_bytes) > 512:
+        return jsonify(error="That doesn't look like Mii QR data (too large)."), 400
     try:
         decrypted = _decrypt_mii_qr_bytes(raw_bytes)
     except Exception as exc:

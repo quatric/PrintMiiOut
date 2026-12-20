@@ -50,6 +50,11 @@ struct Mesh {
 
 	bool hasUV() const { return !uv.empty() && uv.size() == f.size(); }
 	void append(const Mesh& o) {
+		if (o.f.empty() && o.v.empty()) return;
+		if (o.f.empty()) {
+			v.insert(v.end(), o.v.begin(), o.v.end());
+			return;
+		}
 		int at = (int)v.size();
 		bool keepUV = (f.empty() || hasUV()) && o.hasUV();
 		if (!keepUV) uv.clear();

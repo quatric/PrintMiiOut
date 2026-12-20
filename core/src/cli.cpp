@@ -13,6 +13,7 @@
 // for a bobblehead, more room round its pivot; for a stamp, round its cap and
 // joints; for an articulated Mii, round each joint. --size is the coin or keychain across,
 // the stamp's face across, or how tall an articulated Mii stands (mm).
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -114,11 +115,13 @@ int main(int argc, char** argv) {
 			fontPath = next();
 		else if (a == "--text-below")
 			o.textBelow = true;
-		else if (a == "--voxels")
-			o.voxelsPerHead = std::atof(next().c_str());
-		else if (a == "--max-tris")
-			o.maxTriangles = size_t(std::atol(next().c_str()));
-		else
+		else if (a == "--voxels") {
+			double v = std::atof(next().c_str());
+			if (std::isfinite(v) && v >= 32.0 && v <= 600.0) o.voxelsPerHead = v;
+		} else if (a == "--max-tris") {
+			long v = std::atol(next().c_str());
+			if (v > 0) o.maxTriangles = size_t(v);
+		} else
 			pos.push_back(a);
 	}
 	if (pos.size() != 2) {
@@ -145,9 +148,12 @@ int main(int argc, char** argv) {
 		                         {bodyData.data(), bodyData.size()}, o);
 		std::ofstream out(pos[1], std::ios::binary);
 		out.write(reinterpret_cast<const char*>(stl.data()), std::streamsize(stl.size()));
+		if (!out) throw std::runtime_error("failed to write " + pos[1]);
 		std::cout << "Done: " << pos[1] << " (" << stl.size() << " bytes)" << std::endl;
 		if (!mmu.empty()) {
-			std::ofstream(mmuPath, std::ios::binary).write(reinterpret_cast<const char*>(mmu.data()), std::streamsize(mmu.size()));
+			std::ofstream mmuOut(mmuPath, std::ios::binary);
+			mmuOut.write(reinterpret_cast<const char*>(mmu.data()), std::streamsize(mmu.size()));
+			if (!mmuOut) throw std::runtime_error("failed to write " + mmuPath);
 			std::cout << "Multi-material: " << mmuPath << " (" << mmu.size() << " bytes)" << std::endl;
 		}
 	} catch (const std::exception& e) {

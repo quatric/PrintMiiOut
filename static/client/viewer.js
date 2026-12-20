@@ -119,16 +119,28 @@ function colour(css) {
 
 function program(gl, vertex, fragment) {
 	const p = gl.createProgram();
-	for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
-		const s = gl.createShader(type);
-		gl.shaderSource(s, source);
-		gl.compileShader(s);
-		if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-		gl.attachShader(p, s);
+	const shaders = [];
+	try {
+		for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+			const s = gl.createShader(type);
+			shaders.push(s);
+			gl.shaderSource(s, source);
+			gl.compileShader(s);
+			if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+			gl.attachShader(p, s);
+		}
+		gl.linkProgram(p);
+		if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+		return p;
+	} catch (err) {
+		gl.deleteProgram(p);
+		throw err;
+	} finally {
+		for (const s of shaders) {
+			gl.detachShader(p, s);
+			gl.deleteShader(s);
+		}
 	}
-	gl.linkProgram(p);
-	if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-	return p;
 }
 
 /**
@@ -185,7 +197,17 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 		normals = upload(mesh.normal);
 		grid = upload(gridData);
 	}
-	setup();
+	try {
+		setup();
+	} catch (err) {
+		for (const b of buffers) gl.deleteBuffer(b);
+		if (modelProgram) gl.deleteProgram(modelProgram);
+		if (lineProgram) gl.deleteProgram(lineProgram);
+		const lose = gl.getExtension('WEBGL_lose_context');
+		if (lose) lose.loseContext();
+		canvas.remove();
+		throw err;
+	}
 
 	// Flat things (coins, stamp plates) are looked at from higher up.
 	const flat = size[2] < 0.5 * Math.max(size[0], size[1]);
@@ -196,6 +218,7 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 	let frame = 0;
 	function render() {
 		frame = 0;
+		if (gl.isContextLost()) return;
 		const scale = 2;  // supersampled on coarser screens, in place of multisampling
 		const w = Math.max(1, Math.round(canvas.clientWidth * scale)), h = Math.max(1, Math.round(canvas.clientHeight * scale));
 		if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -258,16 +281,21 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 	// One slow turn to show it off, unless the viewer would rather not.
 	let spin = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 	let spinStart = 0;
+	let spinFrame = 0;
 	function turn(t) {
+		spinFrame = 0;
 		if (!spin) return;
 		if (!spinStart) spinStart = t;
 		const done = Math.min(1, (t - spinStart) / 9000);
 		const eased = done < 0.5 ? 2 * done * done : 1 - 2 * (1 - done) * (1 - done);
 		view.yaw = start.yaw + eased * Math.PI * 2;
 		render();
-		if (done < 1) requestAnimationFrame(turn); else spin = false;
+		if (done < 1) spinFrame = requestAnimationFrame(turn); else spin = false;
 	}
-	const stopSpin = () => { spin = false; };
+	const stopSpin = () => {
+		spin = false;
+		if (spinFrame) { cancelAnimationFrame(spinFrame); spinFrame = 0; }
+	};
 
 	const clampPitch = () => { view.pitch = Math.max(-1.5, Math.min(1.5, view.pitch)); };
 	const clampZoom = () => { view.zoom = Math.max(0.4, Math.min(8, view.zoom)); };
@@ -276,7 +304,7 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 	const on = (type, fn, opts = {}) => canvas.addEventListener(type, fn, { ...opts, signal: events.signal });
 	on('pointerdown', (e) => {
 		stopSpin();
-		canvas.setPointerCapture(e.pointerId);
+		try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
 		pointers.set(e.pointerId, [e.clientX, e.clientY]);
 	});
 	on('pointermove', (e) => {
@@ -299,6 +327,7 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 	const lift = (e) => pointers.delete(e.pointerId);
 	on('pointerup', lift);
 	on('pointercancel', lift);
+	on('lostpointercapture', lift);
 	on('wheel', (e) => {
 		e.preventDefault();
 		stopSpin();
@@ -315,7 +344,7 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 			'+': () => { view.zoom *= 1.2; clampZoom(); }, '=': () => { view.zoom *= 1.2; clampZoom(); },
 			'-': () => { view.zoom /= 1.2; clampZoom(); }, '0': reset, Home: reset,
 		};
-		if (!keys[e.key]) return;
+		if (!Object.hasOwn(keys, e.key)) return;
 		e.preventDefault();
 		stopSpin();
 		keys[e.key]();
@@ -329,12 +358,12 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 
 	const resized = new ResizeObserver(draw);
 	resized.observe(canvas);
-	if (spin) requestAnimationFrame(turn); else draw();
+	if (spin) spinFrame = requestAnimationFrame(turn); else draw();
 
 	return {
 		size,
 		dispose() {
-			spin = false;
+			stopSpin();
 			if (frame) cancelAnimationFrame(frame);
 			resized.disconnect();
 			events.abort();

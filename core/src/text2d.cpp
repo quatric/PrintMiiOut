@@ -25,7 +25,7 @@ bool Font::load(const uint8_t* data, size_t size) {
 	int offset = stbtt_GetFontOffsetForIndex(impl_->data.data(), 0);
 	if (offset < 0 || !stbtt_InitFont(&impl_->info, impl_->data.data(), offset)) return false;
 	impl_->scale = stbtt_ScaleForMappingEmToPixels(&impl_->info, 1.0f);
-	ok_ = impl_->scale > 0;
+	ok_ = std::isfinite(impl_->scale) && impl_->scale > 0;
 	return ok_;
 }
 
@@ -50,7 +50,8 @@ std::u32string decodeUtf8(const std::string& s) {
 			cp = (cp << 6) | (d & 0x3F);
 		}
 		i += good ? n + 1 : 1;
-		if (good) out.push_back(cp);
+		static const char32_t minCp[4] = {0, 0x80, 0x800, 0x10000};
+		if (good && cp >= minCp[n] && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF)) out.push_back(cp);
 	}
 	return out;
 }

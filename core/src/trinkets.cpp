@@ -344,18 +344,20 @@ Design composeFaceShape(const FaceSource& face, const Font* font, const TrinketO
 
 	// The outline: the head grown by the margin, with the tab, its holes
 	// (between strands of hair, say) filled, and its notches rounded over.
+	// The tab includes the same +1.0 that offset(outline, -1.0) removes so
+	// its final padding matches margin.
 	outline = d.head;
-	tidy(outline, 0.25 * D * D);
+	tidy(outline, 0.05 * D * D);
 	offset(outline, margin + 1.0);
 	if (hasText) {
 		for (int j = 0; j < outline.h; j++)
 			for (int i = 0; i < outline.w; i++)
-				if (roundRect(outline.cx(i), outline.cy(j) - (tabTop + tabBottom) / 2, tabHalfW, (tabTop - tabBottom) / 2,
-				              std::min(3.0, (tabTop - tabBottom) / 2)) <= 0)
+				if (roundRect(outline.cx(i), outline.cy(j) - (tabTop + tabBottom) / 2, tabHalfW + 1.0, (tabTop - tabBottom) / 2 + 1.0,
+				              std::min(3.0, (tabTop - tabBottom) / 2 + 1.0)) <= 0)
 					outline.at(i, j) = 1;
 	}
 	offset(outline, -1.0);
-	tidy(outline, 0.25 * D * D);
+	tidy(outline, 0.05 * D * D);
 
 	if (!letters.empty()) {
 		Mask text;
@@ -655,7 +657,7 @@ Mesh makeSquareStamp(const FaceSource& face, const Font* font, const TrinketOpti
 	Design d = compose(face, font, o, area, st, log);
 	tick("design");
 
-	const double loosen = std::clamp(o.fit, -0.2, 0.5);
+	const double loosen = std::isfinite(o.fit) ? std::clamp(o.fit, -0.2, 0.5) : 0.0;
 	PinFit pinFit;
 	pinFit.clearance = std::max(0.0, pinFit.clearance + loosen);
 	const double clr = std::max(0.02, 0.1 + loosen), rib = 0.22, capRib = 0.18;
@@ -685,7 +687,9 @@ Mesh makeSquareStamp(const FaceSource& face, const Font* font, const TrinketOpti
 	// plate underneath (crush ribs, and the corner that keys it).
 	const double px = dx + clr, py = dy + clr, zPocketTop = zb0 + Li + 0.3;
 	std::vector<P2> pins{{-0.5 * hx, -0.1 * hy}, {0.5 * hx, 0.35 * hy}};  // so the top fits only one way round
-	const double pinDiameter = 3.0, socketDepth = std::min(5.0, 0.4 * Ht);
+	const double pinDiameter = 3.0;
+	const double maxBaseDepth = std::max(1.0, (zb1 - zPocketTop) - (pinDiameter / 2 + pinFit.clearance) - 0.5);
+	const double socketDepth = std::min({5.0, 0.4 * Ht, maxBaseDepth});
 	std::vector<Socket> inBase, inTop;
 	for (const P2& q : pins) {
 		Socket s;

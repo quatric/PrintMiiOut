@@ -14,6 +14,7 @@ const NEXT_STAGE = {
 	'sand': 'Tidying up...',
 	'specks': 'Slimming the mesh down...',
 	'tidy': 'Writing the STL...',
+	'export': 'Painting the colours...',
 };
 // Printing in pieces, the body is cut up and each piece made on its own.
 const NEXT_SPLIT_STAGE = {
@@ -33,6 +34,7 @@ const NEXT_BOBBLE_STAGE = {
 	'bobble': 'Making the head...',
 	'fuse head': 'Making the body...',
 	'fuse body': 'Writing the STL...',
+	'export': 'Painting the colours...',
 };
 // An articulated Mii: drawn flat, its joints cut, each piece carved.
 const NEXT_FLEXI_STAGE = {
@@ -64,17 +66,21 @@ const FONT = new URL('../fonts/RodinNTLGPro-B-print.otf', import.meta.url);
 
 async function fetchBytes(url, what) {
 	let res;
+	const isMiiApi = typeof url === 'string' && url.includes('mii-unsecure.ariankordi.net');
 	try {
 		res = await fetch(url);
-	} catch (_) {
+		if (res.status === 404) throw new Error(isMiiApi ? 'No Mii was found for that ID.' : `Could not download ${what}.`);
+		if (res.status >= 400 && res.status < 500) {
+			throw new Error(isMiiApi ? 'The Mii service rejected that input. Please check it and try again.' : `Could not download ${what} (${res.status}).`);
+		}
+		if (!res.ok) throw new Error(isMiiApi ? 'The Mii service is unavailable right now. Please try again later.' : `Could not download ${what} (${res.status}).`);
+		return new Uint8Array(await res.arrayBuffer());
+	} catch (err) {
+		if (err instanceof Error && (err.message.startsWith('No Mii') || err.message.startsWith('The Mii service') || err.message.startsWith('Could not download'))) {
+			throw err;
+		}
 		throw new Error(`Could not download ${what}. Check your connection and try again.`);
 	}
-	if (res.status === 404) throw new Error('No Mii was found for that ID.');
-	if (res.status >= 400 && res.status < 500) {
-		throw new Error('The Mii service rejected that input. Please check it and try again.');
-	}
-	if (!res.ok) throw new Error('The Mii service is unavailable right now. Please try again later.');
-	return new Uint8Array(await res.arrayBuffer());
 }
 
 /** Runs one job in a fresh worker; resolves to what it hands back. */
@@ -87,10 +93,17 @@ function inWorker(message, transfer, onLog) {
 			else if (data.type === 'done') resolve(data);
 			else if (data.type === 'error') reject(new Error(data.message));
 		};
-		// An uncaught failure in the worker, most likely running out of memory.
+		worker.onmessageerror = () => {
+			reject(new Error('Could not read the result from the builder worker.'));
+		};
 		worker.onerror = (e) => {
 			e.preventDefault();
-			reject(new Error('Your browser ran out of memory building this Mii. Close some other tabs and try again, or try it on a computer.'));
+			const msg = e && e.message ? e.message : '';
+			if (/memory|alloc|oom/i.test(msg)) {
+				reject(new Error('Your browser ran out of memory building this Mii. Close some other tabs and try again, or try it on a computer.'));
+			} else {
+				reject(new Error(msg || 'Your browser could not finish building this Mii. Try refreshing the page or closing other tabs.'));
+			}
 		};
 		worker.postMessage(message, transfer);
 	}).finally(() => worker.terminate());
@@ -135,7 +148,12 @@ async function buildPrint(job, print, onStatus) {
  */
 export async function buildInBrowser(form, onStatus, print = {}) {
 	onStatus('Looking up your Mii...');
-	const res = await fetch('/resolve', { method: 'POST', body: form });
+	let res;
+	try {
+		res = await fetch('/resolve', { method: 'POST', body: form });
+	} catch (_) {
+		throw new Error('Could not reach the server. Check your connection and try again.');
+	}
 	let job;
 	try {
 		job = await res.json();

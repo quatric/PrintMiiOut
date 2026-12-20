@@ -1,5 +1,6 @@
 #include "image.hpp"
 
+#include <climits>
 #include <cmath>
 #include <cstring>
 
@@ -13,6 +14,7 @@
 namespace pmo {
 
 bool Image::load(const uint8_t* data, size_t size) {
+	if (!data || size == 0 || size > size_t(INT_MAX)) return false;
 	int w = 0, h = 0, n = 0;
 	uint8_t* p = stbi_load_from_memory(data, (int)size, &w, &h, &n, 4);
 	if (!p) return false;
@@ -25,6 +27,11 @@ bool Image::load(const uint8_t* data, size_t size) {
 }
 
 void Image::setPixels(int width, int height, std::vector<uint8_t> rgba) {
+	if (width <= 0 || height <= 0 || rgba.size() < size_t(width) * size_t(height) * 4) {
+		w_ = h_ = channels_ = 0;
+		px_.clear();
+		return;
+	}
 	w_ = width;
 	h_ = height;
 	channels_ = 4;
@@ -37,7 +44,7 @@ static long long wrap(long long x, long long n) {
 }
 
 RGBA Image::texel(long long x, long long y) const {
-	if (!w_) return {};
+	if (w_ <= 0 || h_ <= 0) return {};
 	x = wrap(x, w_);
 	y = wrap(y, h_);
 	const uint8_t* p = &px_[(size_t(h_ - 1 - y) * w_ + x) * 4];
@@ -45,13 +52,14 @@ RGBA Image::texel(long long x, long long y) const {
 }
 
 RGBA Image::nearest(double u, double v) const {
+	if (w_ <= 0 || h_ <= 0 || !std::isfinite(u) || !std::isfinite(v)) return {};
 	// numpy's astype(int64) truncates toward zero before the modulo.
-	return texel((long long)(u * w_), (long long)(v * h_));
+	return texel((long long)(std::fmod(u, 1.0) * w_), (long long)(std::fmod(v, 1.0) * h_));
 }
 
 RGBA Image::bilinear(double u, double v) const {
-	if (!w_) return {};
-	double x = u * w_ - 0.5, y = v * h_ - 0.5;
+	if (w_ <= 0 || h_ <= 0 || !std::isfinite(u) || !std::isfinite(v)) return {};
+	double x = std::fmod(u, 1.0) * w_ - 0.5, y = std::fmod(v, 1.0) * h_ - 0.5;
 	long long x0 = (long long)std::floor(x), y0 = (long long)std::floor(y);
 	float fx = float(x - x0), fy = float(y - y0);
 	RGBA a = texel(x0, y0), b = texel(x0 + 1, y0), c = texel(x0, y0 + 1), d = texel(x0 + 1, y0 + 1);

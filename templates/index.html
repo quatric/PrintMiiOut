@@ -443,7 +443,7 @@
 <div class="board">
   <main class="feed">
     <!-- Input card -->
-    <form id="input-card" onsubmit="return false;" style="display:grid;gap:30px">
+    <form id="input-card" novalidate onsubmit="return false;" style="display:grid;gap:30px">
       <article class="px post">
         <div class="post-head">
           <span class="avatar"><img id="avatar-who" src="{{ url_for('static', filename='mii-face.webp') }}" alt="" width="67" height="67"></span>
@@ -759,7 +759,7 @@
           </div>
           <div class="field" data-makes="coin keychain stamp square-stamp articulated" hidden>
             <label for="size">Size in mm</label>
-            <input type="number" id="size" inputmode="decimal" min="20" max="80" step="1" placeholder="40" aria-describedby="size-note">
+            <input type="number" id="size" inputmode="decimal" min="20" max="80" step="any" placeholder="40" aria-describedby="size-note">
             <div class="field-note" id="size-note">Across, 20 to 80&nbsp;mm.</div>
           </div>
           <div class="field field-wide" data-makes="coin keychain stamp square-stamp stickers towel shirt" hidden>
@@ -906,6 +906,7 @@
       panels.forEach(p => p.classList.toggle('active', p.id === `panel-${activeTab}`));
       // Reset QR status when switching away and back
       if (activeTab !== 'qr') {
+        qrGen++;
         qrDecodedData.value = '';
         setQrStatus(QR_HINT);
         qrFileInput.value = '';
@@ -1025,7 +1026,7 @@
 
   // ── Label sheets, from The Print Shop 4 and the label databases (static/client/labels.json) ──
   const sheetSelect = document.getElementById('sheet');
-  let labelSheets = null, listedPaper = null;
+  let labelSheets = null, labelSheetsPromise = null, listedPaper = null;
   // A size in inches as Avery writes it: 2-5/8, 1-1/3.
   function inches(mm) {
     const v = mm / 25.4, whole = Math.floor(v + 1e-6);
@@ -1045,16 +1046,26 @@
     return paper === 'letter' ? `${inches(a)} × ${inches(b)}` : `${mm(a)} × ${mm(b)} mm`;
   }
   async function listSheets() {
-    if (listedPaper === choice.paper) return;
-    listedPaper = choice.paper;
+    if (listedPaper === choice.paper && labelSheets) return;
+    const paper = choice.paper;
     if (!labelSheets) {
+      if (!labelSheetsPromise) {
+        labelSheetsPromise = fetch("{{ url_for('static', filename='client/labels.json') }}")
+          .then(res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+          })
+          .then(data => { labelSheets = data; return data; })
+          .finally(() => { labelSheetsPromise = null; });
+      }
       try {
-        const res = await fetch("{{ url_for('static', filename='client/labels.json') }}");
-        labelSheets = await res.json();
+        await labelSheetsPromise;
       } catch (_) {
-        labelSheets = { letter: [], a4: [] };
+        return;
       }
     }
+    if (paper !== choice.paper) return;
+    listedPaper = paper;
     const groups = [
       ['Round', l => l.shape === 'round'],
       ['Oval', l => l.shape === 'oval'],
@@ -1123,22 +1134,33 @@
   // ── File reader (data tab) ─────────────────────────────────────────────────
   async function fileToBase64(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    let bin = '';
-    bytes.forEach(b => bin += String.fromCharCode(b));
-    return btoa(bin);
+    const chunks = [];
+    for (let i = 0; i < bytes.length; i += 8192) {
+      chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    }
+    return btoa(chunks.join(''));
   }
   let uploadedFileB64 = null;
+  let fileReadGen = 0;
   document.getElementById('data-file').addEventListener('change', async e => {
+    const gen = ++fileReadGen;
     const file = e.target.files[0];
-    if (!file) { uploadedFileB64 = null; return; }
-    uploadedFileB64 = await fileToBase64(file);
+    if (!file || file.size > 512) { uploadedFileB64 = null; return; }
+    try {
+      const b64 = await fileToBase64(file);
+      if (gen === fileReadGen) uploadedFileB64 = b64;
+    } catch (_) {
+      if (gen === fileReadGen) uploadedFileB64 = null;
+    }
   });
 
   // ── QR decoding (client-side via jsQR, AES-CCM on the server) ─────────────
+  let qrGen = 0;
   qrFileInput.addEventListener('change', async e => {
+    const gen = ++qrGen;
     const file = e.target.files[0];
+    qrDecodedData.value = '';
     if (!file) {
-      qrDecodedData.value = '';
       setQrStatus(QR_HINT);
       return;
     }
@@ -1147,22 +1169,29 @@
 
     // Try client-side jsQR first
     let decoded = null;
+    let imgBitmap = null;
     try {
-      const imgBitmap = await createImageBitmap(file);
+      imgBitmap = await createImageBitmap(file);
       const canvas = document.createElement('canvas');
       canvas.width = imgBitmap.width;
       canvas.height = imgBitmap.height;
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(imgBitmap, 0, 0);
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      if (typeof jsQR !== 'undefined') {
-        const result = jsQR(imageData.data, imageData.width, imageData.height,
-                            { inversionAttempts: 'dontInvert' });
-        if (result && result.binaryData && result.binaryData.length > 0) {
-          decoded = new Uint8Array(result.binaryData);
+      if (ctx) {
+        ctx.drawImage(imgBitmap, 0, 0);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        if (typeof jsQR !== 'undefined') {
+          const result = jsQR(imageData.data, imageData.width, imageData.height,
+                              { inversionAttempts: 'dontInvert' });
+          if (result && result.binaryData && result.binaryData.length > 0) {
+            decoded = new Uint8Array(result.binaryData);
+          }
         }
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (imgBitmap) imgBitmap.close();
+    }
+    if (gen !== qrGen) return;
 
     if (decoded && decoded.length >= 0x60) {
       // Send raw bytes to server for AES-CCM decryption
@@ -1171,15 +1200,23 @@
       fd2.append('qr_raw', blob, 'qr.bin');
       try {
         const r = await fetch('/decode-qr-raw', { method: 'POST', body: fd2 });
-        const j = await r.json();
-        if (j.data) {
+        if (gen !== qrGen) return;
+        let j = null;
+        try { j = await r.json(); } catch (_) {}
+        if (r.ok && j && j.data) {
           qrDecodedData.value = j.data;
           setQrStatus(`✓ QR decoded successfully (${decoded.length} bytes → decrypted ${j.size} bytes).`, 'ok');
           return;
         }
-      } catch (_) {}
-    } else if (decoded && decoded.length > 0) {
-      // Short payload — convert to hex directly
+        if (j && j.error) {
+          setQrStatus(`✗ ${j.error}`, 'error');
+          return;
+        }
+      } catch (_) {
+        if (gen !== qrGen) return;
+      }
+    } else if (decoded && decoded.length > 0 && [46, 47, 48, 68, 74, 76, 88, 92].includes(decoded.length)) {
+      // Raw unencrypted Mii payload — convert to hex directly
       qrDecodedData.value = Array.from(decoded).map(b => b.toString(16).padStart(2, '0')).join('');
       setQrStatus(`✓ QR decoded (${decoded.length} bytes).`, 'ok');
       return;
@@ -1191,15 +1228,23 @@
     fd3.append('qr_file', file);
     try {
       const r = await fetch('/decode-qr', { method: 'POST', body: fd3 });
-      const j = await r.json();
-      if (j.data) {
+      if (gen !== qrGen) return;
+      if (r.status === 413) {
+        setQrStatus('✗ Image is too large (max 2 MB).', 'error');
+        qrDecodedData.value = '';
+        return;
+      }
+      let j = null;
+      try { j = await r.json(); } catch (_) {}
+      if (r.ok && j && j.data) {
         qrDecodedData.value = j.data;
         setQrStatus(`✓ QR decoded via server (${j.size} bytes).`, 'ok');
       } else {
-        setQrStatus(`✗ ${j.error || 'Failed to decode QR code.'}`, 'error');
+        setQrStatus(`✗ ${(j && j.error) || `Server error (${r.status}) while decoding QR code.`}`, 'error');
         qrDecodedData.value = '';
       }
     } catch (err) {
+      if (gen !== qrGen) return;
       setQrStatus('✗ Network error during QR decode.', 'error');
       qrDecodedData.value = '';
     }
@@ -1395,7 +1440,9 @@
           : 'Print it at 100% (Actual size), not Fit to page, so everything comes out the right size.')
         : choice.make === 'articulated'
           ? 'Print it flat at 100% scale with no supports, then bend each arm and leg gently to free its joint.'
-          : 'Your 3D Mii STL file has been generated successfully.';
+          : built.model
+            ? 'Your multi-material 3D Mii 3MF file has been generated successfully.'
+            : 'Your 3D Mii STL file has been generated successfully.';
       setStage('result');
       showPreview(built, printed);
     } catch (err) {
@@ -1428,15 +1475,19 @@
   const previewNote = document.getElementById('preview-note');
   let viewer = null;
   let previewUrls = [];
+  let previewGen = 0;
   function clearPreview() {
+    previewGen++;
     if (viewer) { viewer.dispose(); viewer = null; }
     previewUrls.forEach(url => URL.revokeObjectURL(url));
     previewUrls = [];
+    modelView.replaceChildren();
     printView.replaceChildren();
     preview.hidden = modelView.hidden = printView.hidden = true;
   }
   async function showPreview(built, printed) {
     clearPreview();
+    const gen = previewGen;
     try {
       if (printed) {
         if (!built.previews.length) return;
@@ -1455,7 +1506,9 @@
         preview.hidden = printView.hidden = false;
       } else {
         const { viewModel } = await import("{{ url_for('static', filename='client/viewer.js') }}");
+        if (gen !== previewGen) return;
         const buffer = await (built.model || built.file).arrayBuffer();
+        if (gen !== previewGen) return;
         preview.hidden = modelView.hidden = false;
         const leaf = getComputedStyle(document.documentElement).getPropertyValue('--leaf').trim() || '#8fd14f';
         viewer = viewModel(modelView, buffer, { color: leaf, label: '3D view of your Mii' });
@@ -1464,6 +1517,7 @@
         previewNote.hidden = false;
       }
     } catch (err) {
+      if (gen !== previewGen) return;
       console.warn('No preview:', err);
       clearPreview();
     }
@@ -1481,6 +1535,7 @@
     uploadedFileB64 = null;
     document.getElementById('data-file').value = '';
     document.getElementById('data-text').value = '';
+    lookUpMii();
   });
 
   // ── Official Miis stroll along the header ─────────────────────────────────
@@ -1488,6 +1543,7 @@
   const firstSet = track.firstElementChild;
   function fillCrowd() {
     const setWidth = firstSet.getBoundingClientRect().width;
+    if (setWidth <= 0) return;
     while (track.children.length * setWidth < innerWidth + setWidth) {
       track.appendChild(firstSet.cloneNode(true));
     }
@@ -1534,7 +1590,12 @@
 
   function pastedData(text) {
     const m = text.match(/[?&]data=([^&\s]+)/);
-    return m ? decodeURIComponent(m[1]) : text.replace(/\s+/g, '');
+    if (!m) return text.replace(/\s+/g, '');
+    try {
+      return decodeURIComponent(m[1]);
+    } catch (_) {
+      return '';
+    }
   }
 
   async function lookUpMii() {
@@ -1550,15 +1611,17 @@
           if (res.ok) {
             const json = await res.json();
             data = json.studio_url_data || json.data;
-            line = `Found ${json.name}!`;
-          } else {
+            line = `Found ${json.name || 'Mii'}!`;
+          } else if (res.status === 404) {
             line = 'No Mii found for that ID';
+          } else {
+            line = 'Mii lookup unavailable right now';
           }
         }
       } else if (activeTab === 'data') {
         const file = document.getElementById('data-file').files[0];
         const text = document.getElementById('data-text').value.trim();
-        if (file) data = await fileToBase64(file);
+        if (file && file.size <= 512) data = await fileToBase64(file);
         else if (text) data = pastedData(text);
       } else if (activeTab === 'qr') {
         data = qrDecodedData.value || null;
@@ -1580,7 +1643,9 @@
   ['nnid-input', 'pnid-input', 'data-text'].forEach(id => document.getElementById(id).addEventListener('input', lookUpSoon));
   document.getElementById('data-file').addEventListener('change', lookUpMii);
   tabBtns.forEach(btn => btn.addEventListener('click', lookUpMii));
-  new MutationObserver(lookUpMii).observe(qrStatus, { attributes: true, attributeFilter: ['data-state'] });
+  new MutationObserver(() => {
+    if (activeTab === 'qr') lookUpMii();
+  }).observe(qrStatus, { attributes: true, attributeFilter: ['data-state'] });
   expressionSelect.addEventListener('change', paintAvatars);
   lookUpMii();
 
@@ -1653,7 +1718,7 @@
   }
   let last = null;
   doodle.addEventListener('pointerdown', e => {
-    doodle.setPointerCapture(e.pointerId);
+    try { doodle.setPointerCapture(e.pointerId); } catch (_) {}
     last = toPixel(e);
     if (!last) return;
     dot(...last);
@@ -1668,6 +1733,7 @@
   });
   doodle.addEventListener('pointerup', () => { last = null; });
   doodle.addEventListener('pointercancel', () => { last = null; });
+  doodle.addEventListener('lostpointercapture', () => { last = null; });
 
   document.getElementById('doodle-save').addEventListener('click', () => {
     const a = document.createElement('a');

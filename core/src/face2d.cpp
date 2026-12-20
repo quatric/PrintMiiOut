@@ -20,7 +20,9 @@ Group groupOf(const std::string& name) {
 	return kSkin;  // faceline, forehead, nose
 }
 
-bool isOverlay(const std::string& name) { return has(name, "Mask") || has(name, "NoseLine") || has(name, "Glass"); }
+bool isOverlay(const std::string& name) {
+	return has(name, "Mask") || has(name, "NoseLine") || has(name, "Glass") || has(name, "Xlu");
+}
 
 /** Whether a texel paints ink: anything drawn that is not white or nearly
  *  so (eye whites and teeth stay paper; irises, lips, brows, lines and
@@ -166,6 +168,11 @@ FaceArt drawFace(const std::vector<FacePart>& parts, double px, double line, dou
 				double y = a.y * w0 + b.y * w1 + c.y * w2;
 				if (depth[k] != kFar && y > depth[k] + tolerance) return;
 				double u = ta.u * w0 + tb.u * w1 + tc.u * w2, v = ta.v * w0 + tb.v * w1 + tc.v * w2;
+				if (has(p.name, "Glass")) {
+					u = std::fmod(u, 2.0);
+					if (u < 0) u += 2.0;
+					if (u > 1.0) u = 2.0 - u;
+				}
 				if (inks(tex.nearest(u, v))) features.a[k] = 1;
 			});
 		}

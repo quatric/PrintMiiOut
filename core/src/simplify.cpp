@@ -57,11 +57,16 @@ public:
 	explicit Simplifier(Mesh& m, const std::vector<char>* locked) : m_(m), locked_(locked), alive_(m.f.size(), 1), faces_(m.v.size()), q_(m.v.size()),
 	                               stamp_(m.v.size(), 0), target_(m.v.size(), -1), pos_(m.v.size()),
 	                               tries_(m.v.size(), 0), bestCost_(m.v.size(), 1e300) {
+		live_ = m.f.size();
 		for (int f = 0; f < (int)m.f.size(); f++) {
 			const Tri& t = m.f[f];
 			V3 n = cross(m.v[t[1]] - m.v[t[0]], m.v[t[2]] - m.v[t[0]]);
 			double len = length(n);
-			if (len < 1e-30) continue;
+			if (len < 1e-30) {
+				alive_[f] = 0;
+				live_--;
+				continue;
+			}
 			n = n / len;
 			double d = -dot(n, m.v[t[0]]);
 			for (int k : t) {
@@ -69,7 +74,6 @@ public:
 				faces_[k].push_back(f);
 			}
 		}
-		live_ = m.f.size();
 	}
 
 	/** First, cheaply, collapse every edge shorter than shortLen to its

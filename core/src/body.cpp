@@ -39,6 +39,8 @@ Mat4 fromAi(const aiMatrix4x4& a) {
 }  // namespace
 
 V3 bodyScale(int height, int build) {
+	height = std::clamp(height, 0, 127);
+	build = std::clamp(build, 0, 127);
 	double x = (build * (height * (0.47 / 128) + 0.4)) / 128 + height * (0.23 / 128) + 0.4;
 	double y = height * (0.77 / 128) + 0.5;
 	return {x, y, x};
@@ -77,7 +79,7 @@ Body::Body(const uint8_t* glb, size_t size, int height, int build) {
 	if (root < 0) {
 		int skl = find(kRootBone);
 		if (skl < 0) throw std::runtime_error("body: no skl_root bone");
-		root = nodes_[skl].parent;
+		root = nodes_[skl].parent >= 0 ? nodes_[skl].parent : skl;
 	}
 	isJoint_.assign(nodes_.size(), 0);
 	std::function<void(int)> mark = [&](int i) {

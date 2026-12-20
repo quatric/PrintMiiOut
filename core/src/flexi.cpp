@@ -112,7 +112,7 @@ double flexiHeight(const FlexiInput& in) {
 			z0 = std::min(z0, p.z);
 			z1 = std::max(z1, p.z);
 		}
-	return z1 - z0;
+	return z0 < z1 ? z1 - z0 : 0.0;
 }
 
 Mesh makeFlexi(const FlexiInput& in, const FlexiOptions& o, const LogFn& log,
@@ -192,7 +192,8 @@ Mesh makeFlexi(const FlexiInput& in, const FlexiOptions& o, const LogFn& log,
 	// into a groove in its ring, so it cannot fall out of the plate. The ring is
 	// open at the neck and spreads easily, so the bulge reaches well past the
 	// clearance (about 40 degrees off vertical, still printable).
-	const double clr = std::clamp(0.35 + o.fit, 0.15, 0.8);
+	const double fit = std::isfinite(o.fit) ? o.fit : 0.0;
+	const double clr = std::clamp(0.35 + fit, 0.15, 0.8);
 	const double T = std::clamp(0.032 * H, 3.0, 5.0), bulge = 0.4 * T, inkH = 0.6;
 	const double rBase = std::clamp(0.032 * H, 2.6, 5.5), rMin = 1.8;
 	auto sizeJoint = [&](Joint& j, double r) {
@@ -470,7 +471,8 @@ Mesh makeFlexi(const FlexiInput& in, const FlexiOptions& o, const LogFn& log,
 			}
 			return body;
 		};
-		Mesh m = meshSdf(f, V3(x0 - 1.5, y0 - 1.5, 0), V3(x1 + 1.5, y1 + 1.5, T + inkH), voxel, log, 1.4);
+		const double pad = std::max(1.5, bulge + 0.5);
+		Mesh m = meshSdf(f, V3(x0 - pad, y0 - pad, 0), V3(x1 + pad, y1 + pad, T + inkH), voxel, log, 1.7);
 		simplify(m, budget, 0.2 * voxel, nullptr, true);
 		all.append(m);
 		tick(pc.isTorso ? "carve torso" : "carve limb");

@@ -18,6 +18,9 @@ function rgb(c) {
 }
 
 async function deflate(bytes) {
+	if (typeof CompressionStream === 'undefined') {
+		throw new Error('This browser is too old to build PDFs (missing CompressionStream). Please update your browser.');
+	}
 	const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
 	return new Uint8Array(await new Response(stream).arrayBuffer());
 }

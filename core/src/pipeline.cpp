@@ -243,7 +243,8 @@ std::vector<char> finishPiece(Mesh& solid, const std::vector<Socket>& sockets, d
 Mesh splitFigure(std::vector<Mesh>& headParts, Mesh& body, const Body& skeleton, double unit, const Options& o,
                  const std::function<void(const std::string&)>& log, const std::function<void(const char*)>& tick) {
 	char buf[256];
-	const double voxel = unit / o.voxelsPerHead;
+	const double vph = (std::isfinite(o.voxelsPerHead) && o.voxelsPerHead > 0) ? o.voxelsPerHead : 240.0;
+	const double voxel = unit / vph;
 	// The printer's fit, within reason: from pins that need a mallet to ones
 	// that slip out on a printer that prints holes much too small.
 	const double loosen = std::clamp(o.fit, -0.2, 0.5);
@@ -339,7 +340,9 @@ Mesh splitFigure(std::vector<Mesh>& headParts, Mesh& body, const Body& skeleton,
 			Mesh candidate = body, arm;
 			std::vector<Outline> outlines;
 			if (!cutOff(candidate, shoulder + axis * at, axis, tagged(tag), leak, arm, outlines) || outlines.empty()) continue;
-			PinSpot spot = pinSpots(outlines[0], axis, 1.6, 5.0, false, fit.clearance)[0];
+			auto spots = pinSpots(outlines[0], axis, 1.6, 5.0, false, fit.clearance);
+			if (spots.empty()) continue;
+			PinSpot spot = spots[0];
 			BVH inTorso(candidate), inArm(arm);
 			// The thickest pin both sides take deep enough; failing that, how
 			// close the thinnest comes.
@@ -639,6 +642,9 @@ Mesh splitFigure(std::vector<Mesh>& headParts, Mesh& body, const Body& skeleton,
 					if (sn > 1e-9) {
 						V3 u = k / sn;  // Rodrigues
 						q = q * c + cross(u, q) * sn + u * (dot(u, q) * (1 - c));
+					} else if (c < 0) {
+						// Antiparallel to +X: rotate 180 degrees around Z.
+						q = V3(-q.x, -q.y, q.z);
 					}
 					p = start + q;
 				}
@@ -707,7 +713,8 @@ Mesh bobblehead(std::vector<Mesh>& headParts, Mesh& body, double unit, const Opt
                 const std::function<void(const std::string&)>& log, const std::function<void(const char*)>& tick,
                 double& dropped) {
 	char buf[256];
-	const double voxel = unit / o.voxelsPerHead;
+	const double vph = (std::isfinite(o.voxelsPerHead) && o.voxelsPerHead > 0) ? o.voxelsPerHead : 240.0;
+	const double voxel = unit / vph;
 	const double loosen = std::clamp(o.fit, -0.2, 0.5);
 	const double c = std::max(0.25, 0.45 + loosen);  // room all round the knob and post
 	const double rp = std::clamp(0.06 * unit, 1.6, 3.4), rb = rp + 1.3;
@@ -801,7 +808,7 @@ Mesh bobblehead(std::vector<Mesh>& headParts, Mesh& body, double unit, const Opt
 	}
 	// But not so far that the post reaches the neck's edge that way, where
 	// the shirt curves in under it and leaves a notch beside the post.
-	if (off > 1e-9) {
+	if (off > 1e-9 && std::hypot(dx, dy) > 1e-9) {
 		const double ux = dx / std::hypot(dx, dy), uy = dy / std::hypot(dx, dy);
 		double edge = 0;  // how far the neck reaches that way
 		for (size_t i = 0; i < body.v.size(); i++) {
@@ -935,7 +942,7 @@ Mesh bobblehead(std::vector<Mesh>& headParts, Mesh& body, double unit, const Opt
 	FuseExtras bodyExtras;
 	Cut collar;
 	const double zCollar = neckBase, cell = 0.25;
-	const int nc = int(std::ceil(2 * reachOut / cell)) + 1;
+	const int nc = std::max(2, int(std::ceil(2 * reachOut / cell)) + 1);
 	const double gx = cx - reachOut, gy = cy - reachOut;
 	auto bowl = std::make_shared<std::vector<double>>(size_t(nc) * nc, zCollar);
 	double zLow = zCollar;
@@ -1289,6 +1296,7 @@ FlatFace drawFlatFace(Bytes headBytes, Bytes maskBytes, int across) {
 	across = std::max(64, std::min(across, 4096));
 	// Drawn at twice the size and averaged down, for smooth edges. Lines as
 	// bold as the stamps' and nothing finer than a printer keeps.
+	if (!(src.x1 > src.x0 && src.z1 > src.z0)) throw std::runtime_error("flat face: empty head mask");
 	const double width = src.x1 - src.x0, px = width / (2 * across);
 	FaceArt art = src.draw(px, width / 48, width / 90);
 	const double pad = width * 0.01;
@@ -1573,7 +1581,8 @@ std::vector<uint8_t> generate(Bytes headBytes, Bytes maskBytes, Bytes bodyBytes,
 
 	std::vector<const Mesh*> refs;
 	for (const Mesh& m : pieces) refs.push_back(&m);
-	const double voxel = unit / o.voxelsPerHead;
+	const double vph = (std::isfinite(o.voxelsPerHead) && o.voxelsPerHead > 0) ? o.voxelsPerHead : 240.0;
+	const double voxel = unit / vph;
 	Mesh solid = fuse(refs, voxel, log, extras);
 	if (!o.mmu) pieces.clear();  // painting needs them; otherwise free them for what follows
 	std::snprintf(buf, sizeof buf, "Fused: %zu triangles", solid.f.size());

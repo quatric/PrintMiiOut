@@ -67,9 +67,9 @@ function prepareImage(width, height, rgba, max) {
 	// Area average, premultiplied so edges stay clean.
 	const acc = new Float64Array(w * h * 4), wsum = new Float64Array(w * h);
 	for (let y = y0; y <= y1; y++) {
-		const ty = Math.min(h - 1, Math.floor((y - y0) * s));
+		const ty = Math.min(h - 1, Math.floor((y - y0) * (h / ch)));
 		for (let x = x0; x <= x1; x++) {
-			const tx = Math.min(w - 1, Math.floor((x - x0) * s));
+			const tx = Math.min(w - 1, Math.floor((x - x0) * (w / cw)));
 			const i = (y * width + x) * 4, o = ty * w + tx, a = rgba[i + 3] / 255;
 			acc[o * 4] += rgba[i] * a;
 			acc[o * 4 + 1] += rgba[i + 1] * a;
@@ -503,7 +503,7 @@ function drawLabels(art, p, label, o) {
 	const [pw, ph] = PAPERS[o.paper];
 	if (design === 'sheet') {
 		const m = 8;
-		drawTemplate(art, p, TEMPLATE, { x: m, y: m, w: pw - 2 * m, h: ph - 2 * m }, { ...o, cutLines: true });
+		drawTemplate(art, p, TEMPLATE, { x: m, y: m, w: pw - 2 * m, h: ph - 2 * m }, { ...o, cutLines: o.outlines !== false });
 		return;
 	}
 	const gx = label.cols > 1 ? label.dx - label.w : Infinity;

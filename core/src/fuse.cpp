@@ -196,7 +196,7 @@ Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn
 						if (flat && std::fabs(dot(p - a, n)) >= band) continue;
 						V3 d = closestOnTriangle(p, a, b, c) - p;
 						double d2 = dot(d, d);
-						if (d2 >= band2) continue;
+						if (!(d2 < band2)) continue;
 						uint16_t q = uint16_t(std::sqrt(d2) * toQ);
 						if (q < dist[row + i]) dist[row + i] = q;
 					}
@@ -269,7 +269,7 @@ Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn
 			if ((state[idx] & kOutside) && walled[idx] == 31) state[idx] &= ~kOutside, filled++;
 		char buf[96];
 		std::snprintf(buf, sizeof buf, "Filled %zu voxels of pockets", filled);
-		log(buf);
+		if (log) log(buf);
 	}
 	// A passage only a little wider than the wall would print as a row of
 	// pinholes (an arm hanging just off the body, say), so open the outside
@@ -430,7 +430,8 @@ Mesh contour(Voxels& g, const LogFn& log, const FuseExtras& extras) {
 			       // Where the other piece has been on its way in, it was moved
 			       // back along dir: p was in it if p + dir * s is in it now.
 			       double m = 1e300;
-			       for (int st = 0; st <= steps && m > -voxel; st++) m = std::min(m, o.sample(p + c.dir * (c.travel * st / steps)));
+			       const double stop = std::min(-voxel, c.clearance - level - voxel);
+			       for (int st = 0; st <= steps && m > stop; st++) m = std::min(m, o.sample(p + c.dir * (c.travel * st / steps)));
 			       double v = c.clearance - m - level;
 			       if (v > -2 * voxel) addMod(idx, v, false);
 		       });
@@ -584,8 +585,10 @@ Mesh contour(Voxels& g, const LogFn& log, const FuseExtras& extras) {
 		f.ny = ny;
 		f.nz = nz;
 		f.q.resize(N);
-		for (size_t idx = 0; idx < N; idx++)
-			f.q[idx] = int8_t(std::clamp(std::lround((value(idx) + level) / f.step), -127L, 127L));
+		for (size_t idx = 0; idx < N; idx++) {
+			double sd = (!(state[idx] & (kOutside | kMod)) && dist[idx] <= wallQ) ? -uOf(idx) : value(idx) + level;
+			f.q[idx] = int8_t(std::clamp(std::lround(sd / f.step), -127L, 127L));
+		}
 	}
 	return out;
 }

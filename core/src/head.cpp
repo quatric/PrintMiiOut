@@ -86,7 +86,7 @@ bool solve3(double A[3][3], double b[3], double x[3]) {
 Mesh embossMask(const Mesh& mask, const Image& tex, const Mesh* faceline, const BVH* fbvh, Mesh* paint,
                 std::vector<int>* inks) {
 	Mesh out;
-	if (tex.empty() || tex.channels() < 4 || !mask.hasUV()) return out;
+	if (tex.empty() || tex.channels() < 2 || !mask.hasUV()) return out;
 	const int n = kEmbossSegments;
 	const int stride = n + 1;
 	std::vector<int> id(stride * stride);
@@ -125,7 +125,12 @@ Mesh embossMask(const Mesh& mask, const Image& tex, const Mesh* faceline, const 
 	if (out.f.empty()) return out;
 	V3 lo, hi;
 	out.bounds(lo, hi);
+	out.uv.resize(kind.size());
+	for (size_t f = 0; f < kind.size(); f++) out.uv[f][0].u = float(int(kind[f]));
 	weld(out, 1e-6 * std::max(1.0, length(hi - lo)));
+	kind.resize(out.f.size());
+	for (size_t f = 0; f < out.f.size(); f++) kind[f] = Ink(int(std::lround(out.uv[f][0].u)));
+	out.uv.clear();
 
 	// Onto the face, a hair off it, like the Shrinkwrap modifier.
 	if (faceline && fbvh && !faceline->f.empty()) {
@@ -239,6 +244,7 @@ Mesh mergeHead(std::vector<Mesh>& opaque, bool closeNeck, std::vector<int>* shel
 	// Each face carries its shell (plus one) in its UVs through the weld; filled holes get 0.
 	for (size_t s = 0; s < opaque.size(); s++) {
 		Mesh& m = opaque[s];
+		if (m.f.empty()) continue;
 		m.uv.assign(m.f.size(), {});
 		for (auto& c : m.uv) c[0].u = float(s + 1);
 		head.append(m);
@@ -248,7 +254,8 @@ Mesh mergeHead(std::vector<Mesh>& opaque, bool closeNeck, std::vector<int>* shel
 	fillHoles(head);
 	if (shellOf) {
 		shellOf->resize(head.f.size());
-		for (size_t f = 0; f < head.f.size(); f++) (*shellOf)[f] = int(std::lround(head.uv[f][0].u)) - 1;
+		bool has = head.hasUV();
+		for (size_t f = 0; f < head.f.size(); f++) (*shellOf)[f] = has ? int(std::lround(head.uv[f][0].u)) - 1 : -1;
 	}
 	head.uv.clear();
 	return head;
@@ -257,7 +264,7 @@ Mesh mergeHead(std::vector<Mesh>& opaque, bool closeNeck, std::vector<int>* shel
 Mesh buildGlasses(const Mesh& quad, const Image& img, const Mesh& head, const BVH& bvh, double unit,
                   double voxelFraction) {
 	Mesh out;
-	if (img.empty() || img.channels() < 4 || !quad.hasUV() || quad.f.empty() || head.v.empty()) return out;
+	if (img.empty() || img.channels() < 2 || !quad.hasUV() || quad.f.empty() || head.v.empty()) return out;
 
 	// Texture space to model space: position = origin + u * du + v * dv.
 	std::vector<V3> P;
@@ -452,9 +459,9 @@ Mesh buildGlasses(const Mesh& quad, const Image& img, const Mesh& head, const BV
 			if (low == high) continue;
 			int a = int(Pt(i, j)), b = int(Pt(i, j + 1));
 			if (high)
-				quadFace(a + count, b + count, b, a);
-			else
 				quadFace(a, b, b + count, a + count);
+			else
+				quadFace(a + count, b + count, b, a);
 		}
 	for (int i = 0; i < nu; i++)
 		for (int j = 0; j <= nv; j++) {
@@ -462,9 +469,9 @@ Mesh buildGlasses(const Mesh& quad, const Image& img, const Mesh& head, const BV
 			if (low == high) continue;
 			int a = int(Pt(i, j)), b = int(Pt(i + 1, j));
 			if (high)
-				quadFace(b + count, a + count, a, b);
-			else
 				quadFace(b, a, a + count, b + count);
+			else
+				quadFace(b + count, a + count, a, b);
 		}
 	compact(out);
 	return out;

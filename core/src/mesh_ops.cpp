@@ -85,7 +85,7 @@ void compact(Mesh& m) {
 }
 
 void weld(Mesh& m, double dist, const std::vector<char>* only) {
-	if (m.v.empty()) return;
+	if (m.v.empty() || dist < 0) return;
 	double cell = std::max(dist, 1e-12);
 	std::unordered_map<uint64_t, std::vector<int>> grid;
 	grid.reserve(m.v.size());
@@ -497,8 +497,11 @@ static bool rayBox(const V3& o, const V3& inv, const V3& lo, const V3& hi, doubl
 
 bool BVH::raycast(const V3& o, const V3& d, double maxT, double& tHit) const {
 	if (nodes_.empty()) return false;
-	V3 inv(1.0 / (std::fabs(d.x) > 1e-300 ? d.x : 1e-300), 1.0 / (std::fabs(d.y) > 1e-300 ? d.y : 1e-300),
-	       1.0 / (std::fabs(d.z) > 1e-300 ? d.z : 1e-300));
+	auto safeInv = [](double x) {
+		if (std::fabs(x) > 1e-300) return 1.0 / x;
+		return std::signbit(x) ? -1e300 : 1e300;
+	};
+	V3 inv(safeInv(d.x), safeInv(d.y), safeInv(d.z));
 	double best = maxT;
 	bool hit = false;
 	int stack[128];
@@ -545,15 +548,26 @@ V3 closestOnTriangle(const V3& p, const V3& a, const V3& b, const V3& c) {
 	double d3 = dot(ab, bp), d4 = dot(ac, bp);
 	if (d3 >= 0 && d4 <= d3) return b;
 	double vc = d1 * d4 - d3 * d2;
-	if (vc <= 0 && d1 >= 0 && d3 <= 0) return a + ab * (d1 / (d1 - d3));
+	if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+		double denom = d1 - d3;
+		return denom > 0 ? a + ab * (d1 / denom) : a;
+	}
 	V3 cp = p - c;
 	double d5 = dot(ab, cp), d6 = dot(ac, cp);
 	if (d6 >= 0 && d5 <= d6) return c;
 	double vb = d5 * d2 - d1 * d6;
-	if (vb <= 0 && d2 >= 0 && d6 <= 0) return a + ac * (d2 / (d2 - d6));
+	if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+		double denom = d2 - d6;
+		return denom > 0 ? a + ac * (d2 / denom) : a;
+	}
 	double va = d3 * d6 - d5 * d4;
-	if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
-	double denom = 1.0 / (va + vb + vc);
+	if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+		double denom = (d4 - d3) + (d5 - d6);
+		return denom > 0 ? b + (c - b) * ((d4 - d3) / denom) : b;
+	}
+	double sum = va + vb + vc;
+	if (sum <= 0) return a;
+	double denom = 1.0 / sum;
 	return a + ab * (vb * denom) + ac * (vc * denom);
 }
 

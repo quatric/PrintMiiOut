@@ -34,6 +34,8 @@
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
 
+#include <algorithm>
+#include <cmath>
 #include <exception>
 #include <string>
 #include <vector>
@@ -60,18 +62,27 @@ val generate(val head, val mask, val body, val options) {
 			std::string s = b.as<std::string>();
 			if (!s.empty()) o.body = s[0];
 		}
-		if (options["height"].isNumber()) o.height = options["height"].as<int>();
-		if (options["build"].isNumber()) o.build = options["build"].as<int>();
-		if (!options["base"].isUndefined()) o.base = options["base"].as<bool>();
-		if (!options["split"].isUndefined()) o.split = options["split"].as<bool>();
-		if (!options["assembled"].isUndefined()) o.assembled = options["assembled"].as<bool>();
-		if (options["fit"].isNumber()) o.fit = options["fit"].as<double>();
-		if (options["voxelsPerHead"].isNumber()) o.voxelsPerHead = options["voxelsPerHead"].as<double>();
-		if (options["hairSmoothing"].isNumber()) o.hairSmoothing = options["hairSmoothing"].as<int>();
+		if (options["height"].isNumber()) o.height = std::clamp(options["height"].as<int>(), 0, 127);
+		if (options["build"].isNumber()) o.build = std::clamp(options["build"].as<int>(), 0, 127);
+		if (!options["base"].isUndefined() && !options["base"].isNull()) o.base = options["base"].as<bool>();
+		if (!options["split"].isUndefined() && !options["split"].isNull()) o.split = options["split"].as<bool>();
+		if (!options["assembled"].isUndefined() && !options["assembled"].isNull()) o.assembled = options["assembled"].as<bool>();
+		if (options["fit"].isNumber()) {
+			double v = options["fit"].as<double>();
+			if (std::isfinite(v)) o.fit = std::clamp(v, -0.5, 1.0);
+		}
+		if (options["voxelsPerHead"].isNumber()) {
+			double v = options["voxelsPerHead"].as<double>();
+			if (std::isfinite(v) && v >= 32.0 && v <= 600.0) o.voxelsPerHead = v;
+		}
+		if (options["hairSmoothing"].isNumber()) o.hairSmoothing = std::clamp(options["hairSmoothing"].as<int>(), 0, 6);
 		if (options["mmuSlots"].isNumber()) o.mmuSlots = options["mmuSlots"].as<int>();
 		std::vector<uint8_t> mmu;
-		if (!options["mmu"].isUndefined() && options["mmu"].as<bool>()) o.mmu = &mmu;
-		if (options["maxTriangles"].isNumber()) o.maxTriangles = size_t(options["maxTriangles"].as<double>());
+		if (!options["mmu"].isUndefined() && !options["mmu"].isNull() && options["mmu"].as<bool>()) o.mmu = &mmu;
+		if (options["maxTriangles"].isNumber()) {
+			double v = options["maxTriangles"].as<double>();
+			if (std::isfinite(v) && v > 0) o.maxTriangles = size_t(std::min(v, 5e7));
+		}
 		if (options["make"].isString()) {
 			std::string m = options["make"].as<std::string>();
 			o.make = m == "bobblehead"     ? pmo::Make::Bobblehead
@@ -82,15 +93,21 @@ val generate(val head, val mask, val body, val options) {
 			         : m == "articulated"  ? pmo::Make::Articulated
 			                               : pmo::Make::Figure;
 		}
-		if (options["size"].isNumber()) o.size = options["size"].as<double>();
-		if (!options["square"].isUndefined()) o.squareCoin = options["square"].as<bool>();
-		if (!options["faceShape"].isUndefined()) o.faceCoin = options["faceShape"].as<bool>();
-		if (!options["keychain"].isUndefined()) o.keychain = options["keychain"].as<bool>();
-		if (!options["rim"].isUndefined()) o.rim = options["rim"].as<bool>();
-		if (!options["engraved"].isUndefined()) o.engraved = options["engraved"].as<bool>();
+		if (options["size"].isNumber()) {
+			double v = options["size"].as<double>();
+			if (std::isfinite(v) && v >= 0.0) o.size = std::min(v, 250.0);
+		}
+		if (!options["square"].isUndefined() && !options["square"].isNull()) o.squareCoin = options["square"].as<bool>();
+		if (!options["faceShape"].isUndefined() && !options["faceShape"].isNull()) o.faceCoin = options["faceShape"].as<bool>();
+		if (!options["keychain"].isUndefined() && !options["keychain"].isNull()) o.keychain = options["keychain"].as<bool>();
+		if (!options["rim"].isUndefined() && !options["rim"].isNull()) o.rim = options["rim"].as<bool>();
+		if (!options["engraved"].isUndefined() && !options["engraved"].isNull()) o.engraved = options["engraved"].as<bool>();
 		if (options["text"].isString()) o.text = options["text"].as<std::string>();
-		if (!options["textBelow"].isUndefined()) o.textBelow = options["textBelow"].as<bool>();
-		if (options["inkRoom"].isNumber()) o.inkRoom = options["inkRoom"].as<double>();
+		if (!options["textBelow"].isUndefined() && !options["textBelow"].isNull()) o.textBelow = options["textBelow"].as<bool>();
+		if (options["inkRoom"].isNumber()) {
+			double v = options["inkRoom"].as<double>();
+			if (std::isfinite(v) && v >= 0.0) o.inkRoom = std::min(v, 10.0);
+		}
 		if (options["border"].isString()) {
 			std::string kind = options["border"].as<std::string>();
 			o.border = kind == "line" ? 1 : kind == "dashed" ? 2 : 0;

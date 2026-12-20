@@ -202,9 +202,11 @@ bool cutOff(Mesh& m0, const V3& point, const V3& n0, const std::function<bool(in
 			pieces = {{a, x, y}, {x, b, c}, {x, c, y}};
 		}
 		m.f[f] = pieces[0];
+		std::array<V2, 3> triUV{};
+		if (uv) triUV = m.uv[f];
 		for (size_t k = 1; k < pieces.size(); k++) {
 			m.f.push_back(pieces[k]);
-			if (uv) m.uv.push_back(m.uv[f]);
+			if (uv) m.uv.push_back(triUV);
 		}
 	}
 
@@ -394,6 +396,7 @@ Field prismField(const Outline& outline, double z0, double z1, double voxel) {
 		x1 = std::max(x1, p.x);
 		y1 = std::max(y1, p.y);
 	}
+	if (voxel <= 0 || !std::isfinite(voxel) || z1 < z0) return f;
 	const double margin = 4 * voxel;
 	f.voxel = voxel;
 	f.step = voxel / 32;
@@ -545,9 +548,10 @@ std::vector<PinSpot> pinSpots(const Outline& outline, const V3& n0, double minDi
 
 Mesh makePin(double diameter, double length, const PinFit& fit) {
 	Mesh m;
+	if (diameter <= 0 || length <= 0) return m;
 	const double r = diameter / 2;
 	const double flat = 0.84 * r;  // flats top and bottom, one to stand on
-	const double chamfer = std::min(0.4, 0.2 * diameter);
+	const double chamfer = std::min({0.4, 0.2 * diameter, 0.45 * length});
 	const double ramp = std::max(0.0, std::min(1.0, (length - 2 * chamfer) / 4));
 	const int N = 96;  // a multiple of 8, so the ribs at 45 degrees get a sample
 	const double step = 2 * M_PI / N;
