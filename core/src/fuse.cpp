@@ -19,7 +19,9 @@ class EdgeMap {
 public:
 	explicit EdgeMap(size_t expected) {
 		size_t cap = 1024;
-		while (cap < expected * 2) cap <<= 1;
+		const size_t limit = SIZE_MAX >> 1;
+		const size_t want = expected > (limit >> 1) ? limit : expected * 2;
+		while (cap < want && cap < limit) cap <<= 1;
 		keys_.assign(cap, kEmpty);
 		vals_.assign(cap, -1);
 	}
@@ -99,6 +101,7 @@ double Socket::distance(const V3& p) const {
 }
 
 double Field::sample(const V3& p) const {
+	if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || voxel <= 0) return 127 * step;
 	double fx = (p.x - lo.x) / voxel, fy = (p.y - lo.y) / voxel, fz = (p.z - lo.z) / voxel;
 	int i = int(std::floor(fx)), j = int(std::floor(fy)), k = int(std::floor(fz));
 	if (i < 0 || j < 0 || k < 0 || i >= nx - 1 || j >= ny - 1 || k >= nz - 1) return 127 * step;
@@ -111,6 +114,7 @@ double Field::sample(const V3& p) const {
 }
 
 bool Voxels::solidAt(const V3& p) const {
+	if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || voxel <= 0) return false;
 	int i = int(std::lround((p.x - lo.x) / voxel)), j = int(std::lround((p.y - lo.y) / voxel)),
 	    k = int(std::lround((p.z - lo.z) / voxel));
 	if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return false;
@@ -118,6 +122,7 @@ bool Voxels::solidAt(const V3& p) const {
 }
 
 double Voxels::room(const V3& mouth, const V3& a, double r, double maxDepth, const V3& face) const {
+	if (voxel <= 0) return 0.0;
 	const V3 axis = normalized(a);
 	const V3 e1 = normalized(cross(axis, std::fabs(axis.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)));
 	const V3 e2 = cross(axis, e1);

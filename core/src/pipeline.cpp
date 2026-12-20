@@ -1377,8 +1377,8 @@ std::vector<uint8_t> generate(Bytes headBytes, Bytes maskBytes, Bytes bodyBytes,
 		subdivide(p->mesh, 3, hair ? std::clamp(o.hairSmoothing, 0, 3) : 3, hair ? kHairCrease : 0);
 	}
 	for (Part* p : opaque) {
-		if (p->name == "OpaCap") embossCap(p->mesh, p->texture);
-		if (p->name == "OpaHair") thickenHair(p->mesh);
+		if (has(p->name, "Cap")) embossCap(p->mesh, p->texture);
+		if (has(p->name, "Hair")) thickenHair(p->mesh);
 	}
 	tick("import and smooth shells");
 
@@ -1387,7 +1387,7 @@ std::vector<uint8_t> generate(Bytes headBytes, Bytes maskBytes, Bytes bodyBytes,
 	if (maskBytes.size && !external.load(maskBytes.data, maskBytes.size)) log("Warning: could not read the mask PNG");
 	const Mesh* faceline = nullptr;
 	for (Part* p : opaque)
-		if (p->name == "OpaFaceline") faceline = &p->mesh;
+		if (has(p->name, "Faceline")) faceline = &p->mesh;
 	// The chin: where a head printed alone is cut flat to stand.
 	double chinZ = 1e300;
 	if (faceline)
@@ -1516,9 +1516,10 @@ std::vector<uint8_t> generate(Bytes headBytes, Bytes maskBytes, Bytes bodyBytes,
 		tick("body");
 		if (o.make == Make::Bobblehead) {
 			double dropped = 0;
-			const double z0 = pieces[0].v[0].z;
+			const double z0 = pieces[0].v.empty() ? 0.0 : pieces[0].v[0].z;
 			Mesh all = bobblehead(pieces, b, unit, o, log, tick, dropped);
-			for (V3& p : sheet.mesh.v) p.z += pieces[0].v[0].z - z0;  // raised with the head
+			if (!pieces[0].v.empty())
+				for (V3& p : sheet.mesh.v) p.z += pieces[0].v[0].z - z0;  // raised with the head
 			std::vector<uint8_t> stl = exportSTL(all);
 			tick("export");
 			if (o.mmu) {
@@ -1575,8 +1576,11 @@ std::vector<uint8_t> generate(Bytes headBytes, Bytes maskBytes, Bytes bodyBytes,
 		flat.lo = V3(lo.x - unit, lo.y - unit, lo.z - unit);
 		flat.hi = V3(hi.x + unit, hi.y + unit, zCut + 0.05 * unit);
 		extras.cuts.push_back(flat);
-		std::snprintf(buf, sizeof buf, "Flat bottom: cut %.1f%% of the head's height up", 100 * (zCut - lo.z) / (hi.z - lo.z));
-		log(buf);
+		const double height = hi.z - lo.z;
+		if (height > 0) {
+			std::snprintf(buf, sizeof buf, "Flat bottom: cut %.1f%% of the head's height up", 100 * (zCut - lo.z) / height);
+			log(buf);
+		}
 	}
 
 	std::vector<const Mesh*> refs;

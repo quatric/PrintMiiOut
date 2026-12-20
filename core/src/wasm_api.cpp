@@ -60,7 +60,7 @@ val generate(val head, val mask, val body, val options) {
 		val b = options["body"];
 		if (b.isString()) {
 			std::string s = b.as<std::string>();
-			if (!s.empty()) o.body = s[0];
+			if (s == "m" || s == "f") o.body = s[0];
 		}
 		if (options["height"].isNumber()) o.height = std::clamp(options["height"].as<int>(), 0, 127);
 		if (options["build"].isNumber()) o.build = std::clamp(options["build"].as<int>(), 0, 127);
@@ -132,47 +132,56 @@ val generate(val head, val mask, val body, val options) {
 }
 
 val outlineText(val fontBytes, val texts) {
-	std::vector<uint8_t> data = bytes(fontBytes);
-	pmo::Font font;
-	if (!font.load(data.data(), data.size())) return val::null();
-	val out = val::array();
-	const int n = texts["length"].as<int>();
-	for (int i = 0; i < n; i++) {
-		val t = texts[i];
-		pmo::TextPath line = font.outline(t.isString() ? t.as<std::string>() : std::string());
-		val glyphs = val::array();
-		for (const pmo::OutlineGlyph& g : line.glyphs) {
+	try {
+		std::vector<uint8_t> data = bytes(fontBytes);
+		pmo::Font font;
+		if (!font.load(data.data(), data.size())) return val::null();
+		val out = val::array();
+		if (texts.isUndefined() || texts.isNull()) return out;
+		const int n = texts["length"].as<int>();
+		for (int i = 0; i < n; i++) {
+			val t = texts[i];
+			pmo::TextPath line = font.outline(t.isString() ? t.as<std::string>() : std::string());
+			val glyphs = val::array();
+			for (const pmo::OutlineGlyph& g : line.glyphs) {
+				val o = val::object();
+				o.set("cp", double(g.cp));
+				o.set("x", g.x);
+				o.set("advance", g.advance);
+				val box = val::array();
+				box.call<void>("push", g.x0, g.y0, g.x1, g.y1);
+				o.set("box", box);
+				o.set("path", val::global("Float32Array").new_(emscripten::typed_memory_view(g.path.size(), g.path.data())));
+				glyphs.call<void>("push", o);
+			}
 			val o = val::object();
-			o.set("cp", double(g.cp));
-			o.set("x", g.x);
-			o.set("advance", g.advance);
-			val box = val::array();
-			box.call<void>("push", g.x0, g.y0, g.x1, g.y1);
-			o.set("box", box);
-			o.set("path", val::global("Float32Array").new_(emscripten::typed_memory_view(g.path.size(), g.path.data())));
-			glyphs.call<void>("push", o);
+			o.set("advance", line.advance);
+			o.set("ascent", line.ascent);
+			o.set("descent", line.descent);
+			o.set("missing", line.missing);
+			o.set("glyphs", glyphs);
+			out.call<void>("push", o);
 		}
-		val o = val::object();
-		o.set("advance", line.advance);
-		o.set("ascent", line.ascent);
-		o.set("descent", line.descent);
-		o.set("missing", line.missing);
-		o.set("glyphs", glyphs);
-		out.call<void>("push", o);
+		return out;
+	} catch (const std::exception&) {
+		return val::null();
 	}
-	return out;
 }
 
 val decodeImage(val png) {
-	std::vector<uint8_t> data = bytes(png);
-	pmo::Image image;
-	if (!image.load(data.data(), data.size())) return val::null();
-	const std::vector<uint8_t>& px = image.pixels();
-	val out = val::object();
-	out.set("width", image.width());
-	out.set("height", image.height());
-	out.set("rgba", val::global("Uint8Array").new_(emscripten::typed_memory_view(px.size(), px.data())));
-	return out;
+	try {
+		std::vector<uint8_t> data = bytes(png);
+		pmo::Image image;
+		if (!image.load(data.data(), data.size())) return val::null();
+		const std::vector<uint8_t>& px = image.pixels();
+		val out = val::object();
+		out.set("width", image.width());
+		out.set("height", image.height());
+		out.set("rgba", val::global("Uint8Array").new_(emscripten::typed_memory_view(px.size(), px.data())));
+		return out;
+	} catch (const std::exception&) {
+		return val::null();
+	}
 }
 
 val drawFace(val head, val mask, int across) {

@@ -431,6 +431,7 @@ Mesh makeCoin(const FaceSource& face, const Font* font, const TrinketOptions& o,
 						top = std::max(top, y);
 						break;
 					}
+			if (top < -1e299) top = R;
 		}
 		loopY = top + loopHole + 0.4;
 		y1 = std::max(y1, loopY + loopOuter + 0.5);
@@ -608,7 +609,7 @@ Mesh makeRoundStamp(const FaceSource& face, const Font* font, const TrinketOptio
 
 	// The cap, flush with the grip, held on the plug by crush ribs.
 	// inkRoom: a deeper cap, so a sponge and ink fit between its floor and the face.
-	const double room = std::clamp(o.inkRoom, 0.0, 6.0), zCap0 = -1.0 - room - 1.6, zCap1 = hr + Lc, Rc = Rd + clr;
+	const double room = std::isfinite(o.inkRoom) ? std::clamp(o.inkRoom, 0.0, 6.0) : 0.0, zCap0 = -1.0 - room - 1.6, zCap1 = hr + Lc, Rc = Rd + clr;
 	Sdf cap = [&](const V3& p) {
 		const double rho = std::hypot(p.x, p.y);
 		double outer = extrude(rho - Rg + std::max(0.0, (zCap0 + 0.4) - p.z) + std::max(0.0, p.z - (zCap1 - 0.3)), p.z,
@@ -621,7 +622,7 @@ Mesh makeRoundStamp(const FaceSource& face, const Font* font, const TrinketOptio
 	};
 
 	const double fine = std::clamp(D / 300, 0.06, 0.1), coarse = 0.22;
-	const size_t budget = o.maxTriangles / 3;
+	const size_t budget = std::max<size_t>(1, o.maxTriangles / 3);
 	Pose up = Pose::flipped(), still;
 	if (o.assembled) up = still;
 	Mesh plug = solidify(die, V3(-Rd, -Rd, 0), V3(Rd, Rd, zDieTop), up, fine, budget, log, 1.8);
@@ -736,7 +737,7 @@ Mesh makeSquareStamp(const FaceSource& face, const Font* font, const TrinketOpti
 	};
 
 	// The cap, flush with the base, held on the plate by crush ribs.
-	const double room = std::clamp(o.inkRoom, 0.0, 6.0), zCap0 = -1.0 - room - 1.6, zCap1 = zb0, cx = dx + clr, cy = dy + clr;
+	const double room = std::isfinite(o.inkRoom) ? std::clamp(o.inkRoom, 0.0, 6.0) : 0.0, zCap0 = -1.0 - room - 1.6, zCap1 = zb0, cx = dx + clr, cy = dy + clr;
 	Sdf cap = [&](const V3& p) {
 		double outer = extrude(roundRect(p.x, p.y, bx, by, bCorner) + std::max(0.0, (zCap0 + 0.4) - p.z) +
 		                           std::max(0.0, p.z - (zCap1 - 0.3)),
@@ -748,7 +749,7 @@ Mesh makeSquareStamp(const FaceSource& face, const Font* font, const TrinketOpti
 	};
 
 	const double fine = std::clamp(W / 300, 0.07, 0.11), coarse = 0.22;
-	const size_t budget = o.maxTriangles / 4;
+	const size_t budget = std::max<size_t>(1, o.maxTriangles / 4);
 	Pose flip = Pose::flipped(), still;
 	if (o.assembled) flip = still;
 	Mesh plateMesh = solidify(plate, V3(-dx, -dy, 0), V3(dx, dy, zPlateTop), flip, fine, budget, log, 1.8);

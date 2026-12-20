@@ -78,10 +78,10 @@ public:
 
 	/** First, cheaply, collapse every edge shorter than shortLen to its
 	 *  middle: contouring leaves many next to grid points. */
-	void collapseShort(double shortLen) {
+	void collapseShort(double shortLen, size_t targetTris) {
 		const double s2 = shortLen * shortLen;
-		for (size_t f = 0; f < m_.f.size(); f++) {
-			for (int k = 0; k < 3 && alive_[f]; k++) {
+		for (size_t f = 0; f < m_.f.size() && live_ > targetTris; f++) {
+			for (int k = 0; k < 3 && alive_[f] && live_ > targetTris; k++) {
 				int a = m_.f[f][k], b = m_.f[f][(k + 1) % 3];
 				V3 d = m_.v[a] - m_.v[b];
 				if (dot(d, d) >= s2) continue;
@@ -134,7 +134,7 @@ public:
 
 	void run(size_t targetTris, double maxCost, double shortLen, bool flatFirst) {
 		if (flatFirst) collapseFlat(0.99995, targetTris);
-		if (shortLen > 0) collapseShort(shortLen);
+		if (shortLen > 0) collapseShort(shortLen, targetTris);
 		for (int u = 0; u < (int)m_.v.size(); u++)
 			if (!faces_[u].empty()) push(u);
 		while (live_ > targetTris && !heap_.empty()) {
@@ -317,7 +317,7 @@ private:
 }  // namespace
 
 void simplify(Mesh& m, size_t maxTriangles, double maxError, const std::vector<char>* locked, bool flatFirst) {
-	if (m.f.size() <= maxTriangles) return;
+	if (m.f.size() <= maxTriangles || maxError < 0) return;
 	Simplifier s(m, locked);
 	s.run(maxTriangles, maxError * maxError, maxError * 1.6, flatFirst);
 }

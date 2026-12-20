@@ -40,7 +40,7 @@ double signedArea(const std::vector<P2>& p) {
 }
 
 bool insideTriangle(const P2& p, const P2& a, const P2& b, const P2& c, double sign) {
-	return cross2(a, b, p) * sign > 0 && cross2(b, c, p) * sign > 0 && cross2(c, a, p) * sign > 0;
+	return cross2(a, b, p) * sign >= 0 && cross2(b, c, p) * sign >= 0 && cross2(c, a, p) * sign >= 0;
 }
 
 /** Ear clipping: triangles (as positions in loop) covering a simple polygon,

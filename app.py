@@ -538,7 +538,7 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
                     raw_bytes = bytes.fromhex(compact)
                 else:
                     b64 = compact.replace("-", "+").replace("_", "/")
-                    raw_bytes = base64.b64decode(b64 + "=" * (-len(b64) % 4))
+                    raw_bytes = base64.b64decode(b64 + "=" * (-len(b64) % 4), validate=True)
             except Exception:
                 return None, "Invalid hex or base64 QR data pasted."
         else:
