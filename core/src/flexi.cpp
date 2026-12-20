@@ -149,7 +149,10 @@ Mesh makeFlexi(const FlexiInput& in, const FlexiOptions& o, const LogFn& log,
 			if (tag == kTagArmR) label = kArmR;
 			if (tag == kTagLegs) {
 				const double cx = ((a.x + b.x + c.x) / 3 - xc) * s;
-				label = std::fabs(cx - hipL.x) < std::fabs(cx - hipR.x) ? kLegL : kLegR;
+				if (std::fabs(hipL.x - hipR.x) > 1e-6)
+					label = std::fabs(cx - hipL.x) < std::fabs(cx - hipR.x) ? kLegL : kLegR;
+				else
+					label = cx < hipL.x ? kLegL : kLegR;
 			}
 			scan(lab, toMm(a.x, a.z), toMm(b.x, b.z), toMm(c.x, c.z), [&](int i, int j, double w0, double w1, double w2) {
 				const float y = float(a.y * w0 + b.y * w1 + c.y * w2);
@@ -273,14 +276,17 @@ Mesh makeFlexi(const FlexiInput& in, const FlexiOptions& o, const LogFn& log,
 				const double sep = norm(l.at - r.at);
 				rFit = std::min(r0, (sep - 0.8) / 2 - clr - bulge);
 			}
+			bool separate = false;
 			if (hasL && hasR && rFit >= 2.2) {
 				sizeJoint(l, rFit);
 				sizeJoint(r, rFit);
-				place(l, hipL);
-				place(r, hipR);
-				joints.push_back(l);
-				joints.push_back(r);
-			} else if (hasL || hasR) {
+				if (place(l, hipL) && place(r, hipR) && norm(l.at - r.at) >= 2 * (rFit + clr + bulge) + 0.5) {
+					joints.push_back(l);
+					joints.push_back(r);
+					separate = true;
+				}
+			}
+			if (!separate && (hasL || hasR)) {
 				Joint both;
 				both.name = "legs";
 				both.labels = {kLegL, kLegR};

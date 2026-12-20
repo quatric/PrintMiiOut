@@ -272,7 +272,8 @@ def extras(paper, lo, gl, groups):
         for part, (sh, w, h, r, nx, ny, x, y, dx, dy) in HAND.items():
             if part not in have:
                 g = sheet(dict(shape=sh, w=w, h=h, r=r, cols=nx, rows=ny, x=x, y=y, dx=dx, dy=dy), paper)
-                groups.setdefault(key(g), dict(parts=[], desc="Oval Label", kind="O", **g))["parts"].append(part)
+                desc = {"round": "Round Label", "oval": "Oval Label", "sheet": "Sticker Sheet"}.get(sh, "Label")
+                groups.setdefault(key(g), dict(parts=[], desc=desc, kind="O", **g))["parts"].append(part)
                 have.add(part)
     for db in (gl, lo):
         for part, cands in db[paper].items():

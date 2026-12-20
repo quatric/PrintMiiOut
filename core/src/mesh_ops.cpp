@@ -98,8 +98,11 @@ void weld(Mesh& m, double dist, const std::vector<char>* only) {
 		remap[i] = i;
 		if (only && !(*only)[i]) continue;
 		const V3& p = m.v[i];
-		int64_t cx = (int64_t)std::floor(p.x / cell), cy = (int64_t)std::floor(p.y / cell),
-		        cz = (int64_t)std::floor(p.z / cell);
+		if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+		const double fx = p.x / cell, fy = p.y / cell, fz = p.z / cell;
+		if (std::fabs(fx) > 9e18 || std::fabs(fy) > 9e18 || std::fabs(fz) > 9e18) continue;
+		int64_t cx = (int64_t)std::floor(fx), cy = (int64_t)std::floor(fy),
+		        cz = (int64_t)std::floor(fz);
 		int found = -1;
 		for (int dx = -1; dx <= 1 && found < 0; dx++)
 			for (int dy = -1; dy <= 1 && found < 0; dy++)
@@ -486,7 +489,12 @@ int BVH::build(int start, int count, std::vector<V3>& centres, int depth) {
 	int axis = ext.x > ext.y ? (ext.x > ext.z ? 0 : 2) : (ext.y > ext.z ? 1 : 2);
 	int half = count / 2;
 	std::nth_element(order_.begin() + start, order_.begin() + start + half, order_.begin() + start + count,
-	                 [&](int a, int b) { return centres[a][axis] < centres[b][axis]; });
+	                 [&](int a, int b) {
+		                 double va = centres[a][axis], vb = centres[b][axis];
+		                 bool na = std::isnan(va), nb = std::isnan(vb);
+		                 if (na != nb) return nb;
+		                 return va < vb;
+	                 });
 	int left = build(start, half, centres, depth + 1);
 	int right = build(start + half, count - half, centres, depth + 1);
 	nodes_[id].left = left;
