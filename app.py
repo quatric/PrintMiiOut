@@ -196,12 +196,18 @@ def _normalize_mii_data(val: bytes | str) -> str:
 
 def _decode_qr_image(file_stream) -> bytes:
     """Decode binary QR code from an image stream using zxingcpp."""
+    # A 2 MB upload can unpack to gigabytes of pixels; OpenCV reads its limit
+    # from here when it is first loaded.
+    os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(50_000_000))
     import cv2
     import numpy as np
     import zxingcpp
 
     file_bytes = np.frombuffer(file_stream.read(), np.uint8)
-    img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+    try:
+        img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+    except cv2.error:  # Empty, or over the pixel limit
+        img = None
     if img is None:
         raise ValueError("Could not decode image file. Please upload a valid PNG/JPG.")
 
