@@ -32,8 +32,8 @@ namespace pmo {
 namespace {
 
 // Sizes are fractions of head width, so they hold at any import scale.
-const double kVoxelSize = 1.0 / 240;
-const double kHairCrease = 50;  // degrees: hair folded sharper than this is styled sharp, and kept so  // glasses grid, whatever the fuse resolution
+const double kVoxelSize = 1.0 / 240;  // glasses grid, whatever the fuse resolution
+const double kHairCrease = 50;  // degrees: hair folded sharper than this is styled sharp, and kept so
 const double kBaseRadius = 0.45;
 const double kBaseHeight = 0.05;
 const double kBaseSink = 0.025;
@@ -59,6 +59,10 @@ struct Part {
 };
 
 bool has(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
+
+// A head is some tens of units across. Anything out here is a damaged file,
+// and would ask for more grid than there is memory.
+const double kMaxCoordinate = 1e5;
 
 /** glTF is Y up, these meshes (and the STL) Z up: (x, y, z) -> (x, -z, y). */
 V3 toZUp(const V3& p) { return {p.x, -p.z, p.y}; }
@@ -121,18 +125,25 @@ std::vector<Part> loadHead(Bytes glb) {
 		m.v.resize(am->mNumVertices);
 		for (unsigned i = 0; i < am->mNumVertices; i++) {
 			const aiVector3D& p = am->mVertices[i];
-			m.v[i] = toZUp(world[mi].point(V3(p.x, p.y, p.z)));
+			const V3 q = toZUp(world[mi].point(V3(p.x, p.y, p.z)));
+			// Written so that a NaN fails too.
+			if (!(std::fabs(q.x) <= kMaxCoordinate && std::fabs(q.y) <= kMaxCoordinate && std::fabs(q.z) <= kMaxCoordinate))
+				throw std::runtime_error("head: the GLB is damaged (a point is out of range)");
+			m.v[i] = q;
 		}
 		bool uv = am->HasTextureCoords(0);
 		for (unsigned f = 0; f < am->mNumFaces; f++) {
 			const aiFace& face = am->mFaces[f];
 			if (face.mNumIndices != 3) continue;
+			for (int k = 0; k < 3; k++)
+				if (face.mIndices[k] >= am->mNumVertices)
+					throw std::runtime_error("head: the GLB is damaged (a face uses a missing point)");
 			m.f.push_back({(int)face.mIndices[0], (int)face.mIndices[1], (int)face.mIndices[2]});
 			if (uv) {
 				std::array<V2, 3> c;
 				for (int k = 0; k < 3; k++) {
 					const aiVector3D& t = am->mTextureCoords[0][face.mIndices[k]];
-					c[k] = {t.x, t.y};  // assimp flips V, so it runs up
+					c[k] = {std::isfinite(t.x) ? t.x : 0, std::isfinite(t.y) ? t.y : 0};  // assimp flips V, so it runs up
 				}
 				m.uv.push_back(c);
 			}
@@ -1272,6 +1283,7 @@ std::vector<uint8_t> export3MF(const Mesh& m, std::vector<int> slots, int filame
 /** A binary STL, written straight out: assimp's exporter copies the mesh
  *  twice over, which is more memory than some browsers will give. */
 std::vector<uint8_t> exportSTL(const Mesh& m) {
+	if (m.f.empty()) throw std::runtime_error("nothing left to print: the model came out empty");
 	std::vector<uint8_t> out(84 + 50 * m.f.size(), 0);
 	uint32_t n = uint32_t(m.f.size());
 	std::memcpy(&out[80], &n, 4);

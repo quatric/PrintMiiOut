@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 namespace pmo {
@@ -40,9 +41,11 @@ struct Grid {
 	}
 	/** Covering [lowX, highX] x [lowY, highY], at least one pixel each way. */
 	void cover(double lowX, double lowY, double highX, double highY, double pixel, T fill = T()) {
-		int width = std::max(1, int(std::ceil((highX - lowX) / pixel)));
-		int height = std::max(1, int(std::ceil((highY - lowY) / pixel)));
-		reset(lowX, lowY, pixel, width, height, fill);
+		const double wide = std::max(1.0, std::ceil((highX - lowX) / pixel));
+		const double tall = std::max(1.0, std::ceil((highY - lowY) / pixel));
+		// Many times what the biggest print needs; a NaN fails too.
+		if (!(wide * tall <= 2e8)) throw std::runtime_error("the artwork is too large to draw");
+		reset(lowX, lowY, pixel, int(wide), int(tall), fill);
 	}
 	bool empty() const { return a.empty(); }
 	T& at(int i, int j) { return a[size_t(j) * w + i]; }
