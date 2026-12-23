@@ -106,6 +106,10 @@ function inWorker(message, transfer, onLog) {
 			}
 		};
 		worker.postMessage(message, transfer);
+	}).catch((err) => {
+		// A failed build is a bug worth knowing about; the page still shows it.
+		try { self.Sentry?.captureException(err); } catch (_) {}
+		throw err;
 	}).finally(() => worker.terminate());
 }
 
