@@ -387,6 +387,10 @@
     }
     .btn-download:hover { filter: brightness(1.06); }
     .btn-again { margin: 16px 3px 0; }
+    .send { margin-top: 18px; }
+    .send .tool { margin: 0 3px; }
+    .send-links { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 3px 4px; }
+    .send-links a { color: inherit; text-decoration: none; }
 
     /* ---- Sidebar ---- */
     .side { display: grid; gap: 30px; }
@@ -831,6 +835,15 @@
         <p class="preview-note" id="preview-note"></p>
       </div>
       <a id="download-link" class="btn-download" href="#">Download STL File</a>
+      <div class="send" id="send" hidden>
+        <button class="tool" id="send-button" type="button">EasyPrint &amp; slicers</button>
+        <p class="preview-note" id="send-note" aria-live="polite"></p>
+        <div class="send-links" id="send-links"></div>
+      </div>
+      <div class="send" id="print-now" hidden>
+        <button class="tool" id="print-button" type="button">Print</button>
+        <p class="preview-note">Choose 100% or Actual size in the print window.</p>
+      </div>
       <button class="tool btn-again" id="btn-again" type="button">Create Another</button>
     </article>
 
@@ -1308,6 +1321,72 @@
   const statusText  = document.getElementById('status-text');
   const downloadLink= document.getElementById('download-link');
   let builtUrl = null;  // the last STL built
+  // ── Print: send a model to EasyPrint or a slicer, or print a PDF ──────────
+  const sendBox = document.getElementById('send');
+  const sendButton = document.getElementById('send-button');
+  const sendNote = document.getElementById('send-note');
+  const sendLinks = document.getElementById('send-links');
+  const printNow = document.getElementById('print-now');
+  const SEND_NOTE = 'Uploads this model, with any name lettered on it, to Prusa. Anyone with its link can fetch it; Prusa deletes it within a day.';
+  let builtFile = null;
+  let printFrame = null;
+  let sendGen = 0;
+
+  function resetSend(file, printed) {
+    sendGen++;
+    builtFile = file;
+    sendBox.hidden = !file || printed;
+    // Phones cannot print from a hidden frame; they use the download.
+    printNow.hidden = !file || !printed || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    sendButton.hidden = false;
+    sendButton.disabled = false;
+    sendNote.textContent = SEND_NOTE;
+    sendLinks.replaceChildren();
+    if (printFrame) { printFrame.remove(); printFrame = null; }
+  }
+
+  sendButton.addEventListener('click', async () => {
+    const gen = sendGen;
+    const name = downloadLink.download;
+    sendButton.disabled = true;
+    sendNote.textContent = 'Uploading...';
+    try {
+      const { uploadModel, printLinks } = await import("{{ url_for('static', filename='client/send.js', v=client_version) }}");
+      const fileUrl = await uploadModel(builtFile, name);
+      if (gen !== sendGen) return;
+      for (const { label, href, newTab } of printLinks(fileUrl, name)) {
+        const a = document.createElement('a');
+        a.className = 'tool';
+        a.textContent = label;
+        a.href = href;
+        if (newTab) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+        sendLinks.append(a);
+      }
+      sendButton.hidden = true;
+      sendNote.textContent = 'Open it in one of these within 30 minutes. A slicer has to be installed, and may ask you to trust the file.';
+    } catch (err) {
+      if (gen !== sendGen) return;
+      sendButton.disabled = false;
+      sendNote.textContent = err.message;
+    }
+  });
+
+  document.getElementById('print-button').addEventListener('click', () => {
+    if (printFrame) printFrame.remove();
+    printFrame = document.createElement('iframe');
+    printFrame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
+    printFrame.onload = () => {
+      try {
+        printFrame.contentWindow.focus();
+        printFrame.contentWindow.print();
+      } catch {
+        window.open(builtUrl, '_blank');  // print it from the PDF viewer
+      }
+    };
+    printFrame.src = builtUrl;
+    document.body.append(printFrame);
+  });
+
   // The model is built here in the browser, which needs WebAssembly and workers.
   const canBuild = typeof WebAssembly === 'object' && 'Worker' in window;
   if (!canBuild) {
@@ -1446,6 +1525,7 @@
           : built.model
             ? 'Your multi-material 3D Mii 3MF file has been generated successfully.'
             : 'Your 3D Mii STL file has been generated successfully.';
+      resetSend(built.file, printed);
       setStage('result');
       showPreview(built, printed);
     } catch (err) {
@@ -1529,6 +1609,7 @@
   // ── Start over ────────────────────────────────────────────────────────────
   document.getElementById('btn-again').addEventListener('click', () => {
     clearPreview();
+    resetSend(null);
     if (builtUrl) {
       URL.revokeObjectURL(builtUrl);
       builtUrl = null;
