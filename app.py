@@ -33,6 +33,12 @@ app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2 MB upload limit
 
 MII_API_BASE = "https://mii-unsecure.ariankordi.net"
 
+# The Check Mii Out Channel (Wii Mii contest entries), as RiiTag-Next reads it:
+# a multipart POST of platform=wii and the 12-digit entry number to studio.cgi,
+# which answers with JSON holding the Mii's data as hex under "mii".
+CMOC_BASE_URL = "https://miicontestp.wii.rc24.xyz"
+CMOC_ENTRY_RE = re.compile(r"^\d{4}-?\d{4}-?\d{4}$")
+
 # One session keeps the connection to the Mii API open between lookups.
 _HTTP = requests.Session()
 
@@ -228,6 +234,33 @@ def _build_mii_url(endpoint: str, params: dict) -> str:
     return f"{MII_API_BASE}{endpoint}?{urlencode(qs)}"
 
 
+def _cmoc_data(entry: str) -> str:
+    """The data of a Mii in the Check Mii Out Channel, as hex, from its entry
+    number (12 digits, dashes optional). Raises ValueError with a message for
+    the user when the entry is malformed, missing, or the channel is down."""
+    entry = (entry or "").strip()
+    if not CMOC_ENTRY_RE.fullmatch(entry):
+        raise ValueError("A Check Mii Out entry number is 12 digits, with or without dashes.")
+    digits = entry.replace("-", "")
+    try:
+        res = _HTTP.post(
+            f"{CMOC_BASE_URL}/cgi-bin/studio.cgi",
+            files={"platform": (None, "wii"), "id": (None, digits)},
+            timeout=15,
+        )
+    except requests.RequestException:
+        raise ValueError("Couldn't reach the Check Mii Out Channel right now.")
+    mii = None
+    if res.status_code == 200:
+        try:
+            mii = res.json().get("mii")
+        except ValueError:
+            mii = None
+    if not mii or not isinstance(mii, str):
+        raise ValueError("No Mii found for that Check Mii Out entry number.")
+    return _normalize_mii_data(mii)
+
+
 def _mii_glb_url(params: dict) -> str:
     """The Mii head .glb on the remote API."""
     glb_params = dict(params)
@@ -345,6 +378,7 @@ ROBOTS_TXT = (
     "Allow: /\n"
     "Disallow: /submit\n"
     "Disallow: /resolve\n"
+    "Disallow: /cmoc-data\n"
     "Disallow: /status/\n"
     "Disallow: /download/\n"
     "Disallow: /decode-qr\n"
@@ -562,6 +596,12 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
             return None, "That doesn't look like Mii QR data (too large)."
         api_params["data"] = encoded
 
+    elif input_type == "cmoc":
+        try:
+            api_params["data"] = _cmoc_data(request.form.get("cmoc_entry", ""))
+        except ValueError as exc:
+            return None, str(exc)
+
     else:
         return None, "Unknown input type."
 
@@ -573,6 +613,15 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
     api_params["expression"] = expression
 
     return (api_params, choices), None
+
+
+@app.route("/cmoc-data", methods=["GET"])
+def cmoc_data():
+    """A Check Mii Out Mii's data, so the page can preview it before a build."""
+    try:
+        return jsonify(data=_cmoc_data(request.args.get("entry", "")))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 404
 
 
 @app.route("/resolve", methods=["POST"])

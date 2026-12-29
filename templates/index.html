@@ -463,6 +463,7 @@
           <button class="tab-btn"        type="button" data-tab="pnid" role="tab" aria-selected="false">PNID</button>
           <button class="tab-btn"        type="button" data-tab="data" role="tab" aria-selected="false">Data / File</button>
           <button class="tab-btn"        type="button" data-tab="qr"   role="tab" aria-selected="false">QR Code</button>
+          <button class="tab-btn"        type="button" data-tab="cmoc" role="tab" aria-selected="false">Check Mii Out</button>
         </div>
 
         <!-- NNID panel -->
@@ -507,6 +508,16 @@
           </div>
           <!-- Hidden field populated by JS after client-side decode -->
           <input type="hidden" id="qr-decoded-data" value="">
+        </div>
+
+        <!-- Check Mii Out panel -->
+        <div class="panel" id="panel-cmoc">
+          <div class="field">
+            <label for="cmoc-input">Check Mii Out Channel entry number</label>
+            <input type="text" id="cmoc-input" placeholder="1234-5678-9012"
+                   maxlength="16" inputmode="numeric" autocomplete="off" spellcheck="false">
+            <div class="field-note">The 12 digits of a Mii's entry on <a href="https://mii.rc24.xyz/" rel="noopener noreferrer" target="_blank">mii.rc24.xyz</a>, with or without dashes.</div>
+          </div>
         </div>
       </article>
 
@@ -1486,6 +1497,11 @@
       // Treat decoded QR as raw data input type
       fd.set('input_type', 'data');
 
+    } else if (activeTab === 'cmoc') {
+      const v = document.getElementById('cmoc-input').value.trim();
+      if (!v) return showError('Enter a Check Mii Out entry number.');
+      fd.append('cmoc_entry', v);
+
     } else {
       const dataFile = document.getElementById('data-file').files[0];
       const textVal = document.getElementById('data-text').value.trim();
@@ -1709,6 +1725,17 @@
         else if (text) data = pastedData(text);
       } else if (activeTab === 'qr') {
         data = qrDecodedData.value || null;
+      } else if (activeTab === 'cmoc') {
+        const v = document.getElementById('cmoc-input').value.trim();
+        if (/^\d{4}-?\d{4}-?\d{4}$/.test(v)) {
+          const res = await fetch(`/cmoc-data?entry=${encodeURIComponent(v)}`);
+          if (res.ok) {
+            data = (await res.json()).data;
+            line = 'Found a Mii!';
+          } else {
+            line = 'No Mii found for that entry number';
+          }
+        }
       }
     } catch (_) {
       line = "Couldn't reach the Mii lookup";
@@ -1724,7 +1751,7 @@
     clearTimeout(lookupTimer);
     lookupTimer = setTimeout(lookUpMii, 500);
   }
-  ['nnid-input', 'pnid-input', 'data-text'].forEach(id => document.getElementById(id).addEventListener('input', lookUpSoon));
+  ['nnid-input', 'pnid-input', 'data-text', 'cmoc-input'].forEach(id => document.getElementById(id).addEventListener('input', lookUpSoon));
   document.getElementById('data-file').addEventListener('change', lookUpMii);
   tabBtns.forEach(btn => btn.addEventListener('click', lookUpMii));
   new MutationObserver(() => {
