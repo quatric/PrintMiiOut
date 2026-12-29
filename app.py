@@ -6,6 +6,7 @@ body); the browser fetches the Mii from mii-unsecure.ariankordi.net itself
 and makes the model with the WebAssembly core (core/, static/client/).
 """
 
+import binascii
 import math
 import os
 import re
@@ -33,10 +34,10 @@ app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2 MB upload limit
 
 MII_API_BASE = "https://mii-unsecure.ariankordi.net"
 
-# The Check Mii Out Channel (Wii Mii contest entries), as RiiTag-Next reads it:
-# a multipart POST of platform=wii and the 12-digit entry number to studio.cgi,
-# which answers with JSON holding the Mii's data as hex under "mii".
-CMOC_BASE_URL = "https://miicontestp.wii.rc24.xyz"
+# The Check Mii Out Channel (Wii Mii contest entries), through WiiLink's viewer:
+# a POST of the 12-digit entry number to /api/plaza/mii answers with JSON
+# holding the Wii Mii data as base64 under "mii_data", or 404 for no entry.
+CMOC_BASE_URL = "https://miicontest.wiilink.ca"
 CMOC_ENTRY_RE = re.compile(r"^\d{4}-?\d{4}-?\d{4}$")
 
 # One session keeps the connection to the Mii API open between lookups.
@@ -234,6 +235,18 @@ def _build_mii_url(endpoint: str, params: dict) -> str:
     return f"{MII_API_BASE}{endpoint}?{urlencode(qs)}"
 
 
+def _cmoc_named(data: str, nickname) -> str:
+    """The channel blanks the name inside a Mii's data ("?") and keeps the
+    nickname beside it; put it back, so lettering says who the Mii is."""
+    raw = bytearray(miidata.decode(data))
+    if len(raw) not in (74, 76) or not isinstance(nickname, str) or not nickname.strip():
+        return data
+    raw[0x02:0x16] = nickname.strip()[:10].encode("utf-16-be", errors="ignore")[:20].ljust(20, b"\0")
+    if len(raw) == 76:  # RFLStoreData ends in a CRC-16/XMODEM of the rest
+        raw[74:] = binascii.crc_hqx(bytes(raw[:74]), 0).to_bytes(2, "big")
+    return raw.hex()
+
+
 def _cmoc_data(entry: str) -> str:
     """The data of a Mii in the Check Mii Out Channel, as hex, from its entry
     number (12 digits, dashes optional). Raises ValueError with a message for
@@ -241,24 +254,23 @@ def _cmoc_data(entry: str) -> str:
     entry = (entry or "").strip()
     if not CMOC_ENTRY_RE.fullmatch(entry):
         raise ValueError("A Check Mii Out entry number is 12 digits, with or without dashes.")
-    digits = entry.replace("-", "")
+    down = "Couldn't reach the Check Mii Out Channel right now."
     try:
-        res = _HTTP.post(
-            f"{CMOC_BASE_URL}/cgi-bin/studio.cgi",
-            files={"platform": (None, "wii"), "id": (None, digits)},
-            timeout=15,
-        )
+        res = _HTTP.post(f"{CMOC_BASE_URL}/api/plaza/mii", json={"entry_code": entry.replace("-", "")}, timeout=15)
     except requests.RequestException:
-        raise ValueError("Couldn't reach the Check Mii Out Channel right now.")
+        raise ValueError(down)
+    if res.status_code == 404:
+        raise ValueError("No Mii found for that Check Mii Out entry number.")
     mii = None
     if res.status_code == 200:
         try:
-            mii = res.json().get("mii")
-        except ValueError:
+            body = res.json()
+            mii = body.get("mii_data")
+        except (ValueError, AttributeError):
             mii = None
     if not mii or not isinstance(mii, str):
-        raise ValueError("No Mii found for that Check Mii Out entry number.")
-    return _normalize_mii_data(mii)
+        raise ValueError(down)
+    return _cmoc_named(_normalize_mii_data(mii), body.get("nickname"))
 
 
 def _mii_glb_url(params: dict) -> str:
