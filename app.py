@@ -52,6 +52,7 @@ def _http_session() -> requests.Session:
         _HTTP_LOCAL.session = session
     return session
 
+
 NNID_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 
 
