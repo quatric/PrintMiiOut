@@ -27,7 +27,7 @@ if sentry_dsn:
         dsn=sentry_dsn,
         # Add data like request headers and IP for users,
         # see https://docs.sentry.io/platforms/python/data-management/data-collected/ for more info
-        send_default_pii=True,
+        send_default_pii=False,
     )
 
 app = Flask(__name__)
@@ -53,7 +53,7 @@ def _http_session() -> requests.Session:
     return session
 
 
-NNID_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+NNID_RE = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9._-]{1,32}$")
 
 
 # ---------------------------------------------------------------------------
@@ -221,7 +221,7 @@ def _decode_qr_image(file_stream) -> bytes:
     """Decode binary QR code from an image stream using zxingcpp."""
     # A 2 MB upload can unpack to gigabytes of pixels; OpenCV reads its limit
     # from here when it is first loaded.
-    os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(50_000_000))
+    os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(25_000_000))
     import cv2
     import numpy as np
     import zxingcpp
@@ -234,7 +234,7 @@ def _decode_qr_image(file_stream) -> bytes:
     if img is None:
         raise ValueError("Could not decode image file. Please upload a valid PNG/JPG.")
 
-    results = zxingcpp.read_barcodes(img)
+    results = zxingcpp.read_barcodes(img, formats=zxingcpp.BarcodeFormat.QRCode)
     if not results:
         raise ValueError("No QR code found in the image.")
     for res in results:
@@ -435,6 +435,19 @@ def _revalidate_client(resp):
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob: https://mii-unsecure.ariankordi.net; "
+        "font-src 'self' data:; "
+        "connect-src 'self' blob: https://mii-unsecure.ariankordi.net https://slicer.printables.com https://*.ingest.us.sentry.io; "
+        "worker-src 'self' blob:; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'self'",
+    )
     return resp
 
 
@@ -629,6 +642,12 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
         # The data rides in a GET URL; real Mii files are under 150 bytes.
         if len(api_params["data"]) > 1024:
             return None, "That doesn't look like Mii data (too large)."
+        if (
+            len(api_params["data"]) < 32
+            or len(api_params["data"]) % 2 != 0
+            or not all(c in "0123456789abcdefABCDEF" for c in api_params["data"])
+        ):
+            return None, "That doesn't look like valid Mii data (expected hex or base64)."
 
     elif input_type == "qr":
         qr_text = request.form.get("qr_text", "").strip()
@@ -819,6 +838,11 @@ def decode_qr():
         return jsonify(error=f"QR scan error: {exc}"), 400
     except Exception:
         return jsonify(error="QR scan error: Could not decode image."), 400
+
+    if len(raw_bytes) > 512:
+        return jsonify(error="That doesn't look like Mii QR data (too large)."), 400
+    if len(raw_bytes) < 0x60:
+        return jsonify(error="That doesn't look like Mii QR data (too short)."), 400
 
     try:
         decrypted = _decrypt_mii_qr_bytes(raw_bytes)

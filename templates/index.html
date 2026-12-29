@@ -1088,6 +1088,7 @@
       try {
         await labelSheetsPromise;
       } catch (_) {
+        document.getElementById('sheet-note').textContent = 'Could not load Avery label sizes right now; using plain sticker paper.';
         return;
       }
     }
@@ -1203,18 +1204,23 @@
     let imgBitmap = null;
     try {
       imgBitmap = await createImageBitmap(file);
-      const canvas = document.createElement('canvas');
-      canvas.width = imgBitmap.width;
-      canvas.height = imgBitmap.height;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(imgBitmap, 0, 0);
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        if (typeof jsQR !== 'undefined') {
-          const result = jsQR(imageData.data, imageData.width, imageData.height,
-                              { inversionAttempts: 'dontInvert' });
-          if (result && result.binaryData && result.binaryData.length > 0) {
-            decoded = new Uint8Array(result.binaryData);
+      const MAX_QR_PIXELS = 16_000_000;
+      const MAX_QR_DIM = 2048;
+      if (imgBitmap.width * imgBitmap.height <= MAX_QR_PIXELS) {
+        const scale = Math.min(1, MAX_QR_DIM / Math.max(imgBitmap.width, imgBitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(imgBitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(imgBitmap.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(imgBitmap, 0, 0, canvas.width, canvas.height);
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          if (typeof jsQR !== 'undefined') {
+            const result = jsQR(imageData.data, imageData.width, imageData.height,
+                                { inversionAttempts: 'dontInvert' });
+            if (result && result.binaryData && result.binaryData.length > 0) {
+              decoded = new Uint8Array(result.binaryData);
+            }
           }
         }
       }
@@ -1471,6 +1477,9 @@
       }
       fd.append('lettering', choice.lettering);
       fd.append('text', textInput.value);
+      if (choice.make === 'stickers' && sheetSelect.value && !labelSheets) {
+        await listSheets();
+      }
       print = {
         paper: choice.paper,
         label: choice.make === 'stickers' ? selectedSheet() : null,
@@ -1710,7 +1719,7 @@
     try {
       if (activeTab === 'nnid' || activeTab === 'pnid') {
         const name = document.getElementById(`${activeTab}-input`).value.trim();
-        if (name) {
+        if (name && name !== '.' && name !== '..' && /^[A-Za-z0-9._-]{1,32}$/.test(name)) {
           const url = `${MII_API}/mii_data/${encodeURIComponent(name)}` + (activeTab === 'pnid' ? '?api_id=1' : '');
           const res = await fetch(url);
           if (res.ok) {

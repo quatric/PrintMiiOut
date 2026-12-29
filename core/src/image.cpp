@@ -16,6 +16,10 @@ namespace pmo {
 bool Image::load(const uint8_t* data, size_t size) {
 	if (!data || size == 0 || size > size_t(INT_MAX)) return false;
 	int w = 0, h = 0, n = 0;
+	if (!stbi_info_from_memory(data, (int)size, &w, &h, &n) ||
+	    w <= 0 || h <= 0 || uint64_t(w) * uint64_t(h) > 16'000'000) {
+		return false;
+	}
 	uint8_t* p = stbi_load_from_memory(data, (int)size, &w, &h, &n, 4);
 	if (!p) return false;
 	w_ = w;
