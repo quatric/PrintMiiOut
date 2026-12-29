@@ -1191,6 +1191,10 @@
       setQrStatus(QR_HINT);
       return;
     }
+    if (file.size > 2 * 1024 * 1024) {
+      setQrStatus('✗ Image is too large (max 2 MB).', 'error');
+      return;
+    }
 
     setQrStatus('Scanning QR code...', 'busy');
 
@@ -1391,7 +1395,7 @@
         printFrame.contentWindow.focus();
         printFrame.contentWindow.print();
       } catch {
-        window.open(builtUrl, '_blank');  // print it from the PDF viewer
+        if (builtUrl) window.open(builtUrl, '_blank', 'noopener,noreferrer');  // print it from the PDF viewer
       }
     };
     printFrame.src = builtUrl;
@@ -1604,7 +1608,7 @@
         previewNote.hidden = !previewNote.textContent;
         preview.hidden = printView.hidden = false;
       } else {
-        const { viewModel } = await import("{{ url_for('static', filename='client/viewer.js') }}");
+        const { viewModel } = await import("{{ url_for('static', filename='client/viewer.js', v=client_version) }}");
         if (gen !== previewGen) return;
         const buffer = await (built.model || built.file).arrayBuffer();
         if (gen !== previewGen) return;
@@ -1733,7 +1737,12 @@
             data = (await res.json()).data;
             line = 'Found a Mii!';
           } else {
-            line = 'No Mii found for that entry number';
+            let errMsg = 'No Mii found for that entry number';
+            try {
+              const j = await res.json();
+              if (j && j.error) errMsg = j.error;
+            } catch (_) {}
+            line = errMsg;
           }
         }
       }

@@ -18,11 +18,14 @@ export async function uploadModel(blob, name) {
   form.append('file_source_url', 'https://printmiiout.com/');
   let response;
   try {
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(30000) : undefined;
     response = await fetch(IMPORT_URL, {
       method: 'POST',
       headers: { Accept: 'application/json' },
       credentials: 'omit',
       body: form,
+      signal,
     });
   } catch {
     throw new Error('Could not reach EasyPrint. Check your connection, or download the file instead.');

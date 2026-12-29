@@ -256,21 +256,42 @@ def _cmoc_data(entry: str) -> str:
         raise ValueError("A Check Mii Out entry number is 12 digits, with or without dashes.")
     down = "Couldn't reach the Check Mii Out Channel right now."
     try:
-        res = _HTTP.post(f"{CMOC_BASE_URL}/api/plaza/mii", json={"entry_code": entry.replace("-", "")}, timeout=15)
+        res = _HTTP.post(
+            f"{CMOC_BASE_URL}/api/plaza/mii",
+            json={"entry_code": entry.replace("-", "")},
+            timeout=15,
+            stream=True,
+        )
     except requests.RequestException:
         raise ValueError(down)
-    if res.status_code == 404:
-        raise ValueError("No Mii found for that Check Mii Out entry number.")
-    mii = None
-    if res.status_code == 200:
-        try:
-            body = res.json()
-            mii = body.get("mii_data")
-        except (ValueError, AttributeError):
-            mii = None
-    if not mii or not isinstance(mii, str):
+    try:
+        if res.status_code == 404:
+            raise ValueError("No Mii found for that Check Mii Out entry number.")
+        if res.status_code != 200:
+            raise ValueError(down)
+        raw_body = bytearray()
+        for chunk in res.iter_content(chunk_size=8192):
+            raw_body.extend(chunk)
+            if len(raw_body) > 256 * 1024:
+                raise ValueError(down)
+        import json
+
+        body = json.loads(raw_body.decode("utf-8"))
+        if not isinstance(body, dict):
+            raise ValueError(down)
+        mii = body.get("mii_data")
+    except ValueError:
+        raise
+    except (requests.RequestException, UnicodeDecodeError, AttributeError):
         raise ValueError(down)
-    return _cmoc_named(_normalize_mii_data(mii), body.get("nickname"))
+    finally:
+        res.close()
+    if not mii or not isinstance(mii, str) or len(mii) > 2048:
+        raise ValueError(down)
+    try:
+        return _cmoc_named(_normalize_mii_data(mii), body.get("nickname"))
+    except (ValueError, binascii.Error):
+        raise ValueError(down)
 
 
 def _mii_glb_url(params: dict) -> str:
@@ -380,6 +401,9 @@ def _revalidate_client(resp):
     # any cache in front) check before reusing an old copy of one of them.
     if request.path.startswith("/static/client/"):
         resp.headers["Cache-Control"] = "no-cache"
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     return resp
 
 
@@ -561,9 +585,13 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
         data_file = request.files.get("data_file")
 
         if data_file and data_file.filename:
-            raw = data_file.read()
+            raw = data_file.read(513)
+            if len(raw) > 512:
+                return None, "That doesn't look like Mii data (too large)."
             api_params["data"] = _normalize_mii_data(raw)
         elif data_text:
+            if len(data_text) > 2048:
+                return None, "That doesn't look like Mii data (too large)."
             api_params["data"] = _normalize_mii_data(data_text)
         else:
             return None, "No Mii data provided."
@@ -579,11 +607,15 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
         if qr_file and qr_file.filename:
             try:
                 raw_bytes = _decode_qr_image(qr_file)
-            except Exception as exc:
+            except ValueError as exc:
                 return None, f"QR Image Error: {str(exc)}"
+            except Exception:
+                return None, "QR Image Error: Could not decode QR image."
         elif qr_text:
             import base64
 
+            if len(qr_text) > 2048:
+                return None, "That doesn't look like Mii QR data (too large)."
             try:
                 compact = "".join(qr_text.split())
                 if len(compact) % 2 == 0 and all(c in "0123456789abcdefABCDEF" for c in compact):
@@ -598,8 +630,8 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
 
         try:
             decrypted = _decrypt_mii_qr_bytes(raw_bytes)
-        except Exception as exc:
-            return None, f"QR Decryption Error: {str(exc)}"
+        except Exception:
+            return None, "QR Decryption Error: Could not decrypt Mii QR data."
 
         import base64
 
@@ -719,13 +751,15 @@ def decode_qr_raw():
     qr_raw = request.files.get("qr_raw")
     if not qr_raw:
         return jsonify(error="No binary data uploaded."), 400
-    raw_bytes = qr_raw.read()
+    raw_bytes = qr_raw.read(513)
     if len(raw_bytes) > 512:
         return jsonify(error="That doesn't look like Mii QR data (too large)."), 400
+    if len(raw_bytes) < 0x60:
+        return jsonify(error="That doesn't look like Mii QR data (too short)."), 400
     try:
         decrypted = _decrypt_mii_qr_bytes(raw_bytes)
-    except Exception as exc:
-        return jsonify(error=f"QR decrypt error: {exc}"), 400
+    except Exception:
+        return jsonify(error="Could not decrypt Mii QR data."), 400
     return jsonify(
         data=decrypted.hex(),
         hex=decrypted.hex(),
@@ -745,13 +779,15 @@ def decode_qr():
 
     try:
         raw_bytes = _decode_qr_image(qr_file)
-    except Exception as exc:
+    except ValueError as exc:
         return jsonify(error=f"QR scan error: {exc}"), 400
+    except Exception:
+        return jsonify(error="QR scan error: Could not decode image."), 400
 
     try:
         decrypted = _decrypt_mii_qr_bytes(raw_bytes)
-    except Exception as exc:
-        return jsonify(error=f"QR decrypt error: {exc}"), 400
+    except Exception:
+        return jsonify(error="QR decrypt error: Could not decrypt Mii QR data."), 400
 
     import base64
 

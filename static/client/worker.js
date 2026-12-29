@@ -24,7 +24,7 @@ const createPrintMiiOut = async () => {
 
 async function print({ make, photo, head, mask, font, options }) {
 	const core = await createPrintMiiOut();
-	const { makeStickers, makeTowel, makeShirt, INKS } = await import('./stickers.js');
+	const { makeStickers, makeTowel, makeShirt, INKS } = await import(`./stickers.js${version}`);
 	const face = {};
 	if (head) {
 		const drawn = core.drawFace(new Uint8Array(head), new Uint8Array(mask || 0), 1400);
