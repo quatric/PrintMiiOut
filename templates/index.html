@@ -1387,6 +1387,7 @@
   });
 
   document.getElementById('print-button').addEventListener('click', () => {
+    if (!builtUrl) return;
     if (printFrame) printFrame.remove();
     printFrame = document.createElement('iframe');
     printFrame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
@@ -1833,8 +1834,10 @@
   function toPixel(e) {
     const r = doodle.getBoundingClientRect();
     if (!r.width || !r.height) return null; // hidden canvas: 0/0 gave NaN and line() never ended
-    return [Math.floor((e.clientX - r.left) / r.width * doodle.width),
-            Math.floor((e.clientY - r.top) / r.height * doodle.height)];
+    const x = Math.floor((e.clientX - r.left) / r.width * doodle.width);
+    const y = Math.floor((e.clientY - r.top) / r.height * doodle.height);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return [x, y];
   }
   let last = null;
   doodle.addEventListener('pointerdown', e => {

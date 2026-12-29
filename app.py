@@ -10,6 +10,7 @@ import binascii
 import math
 import os
 import re
+import threading
 
 import requests
 from dotenv import load_dotenv
@@ -40,8 +41,16 @@ MII_API_BASE = "https://mii-unsecure.ariankordi.net"
 CMOC_BASE_URL = "https://miicontest.wiilink.ca"
 CMOC_ENTRY_RE = re.compile(r"^\d{4}-?\d{4}-?\d{4}$")
 
-# One session keeps the connection to the Mii API open between lookups.
-_HTTP = requests.Session()
+# One session per thread keeps connections open without sharing a requests.Session across threads.
+_HTTP_LOCAL = threading.local()
+
+
+def _http_session() -> requests.Session:
+    session = getattr(_HTTP_LOCAL, "session", None)
+    if session is None:
+        session = requests.Session()
+        _HTTP_LOCAL.session = session
+    return session
 
 NNID_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 
@@ -187,7 +196,13 @@ def _normalize_mii_data(val: bytes | str) -> str:
         pass
     compact = "".join(s.split())
     if all(c in "0123456789abcdefABCDEF" for c in compact) and len(compact) % 2 == 0 and len(compact) >= 32:
-        return compact.lower()
+        raw = bytes.fromhex(compact)
+        if len(raw) in (112, MII_QR_SWITCH2_LENGTH):
+            try:
+                raw = _decrypt_mii_qr_bytes(raw)
+            except Exception:
+                pass
+        return raw.hex()
     try:
         b64 = compact.replace("-", "+").replace("_", "/")
         raw = base64.b64decode(b64 + "=" * (-len(b64) % 4), validate=True)
@@ -256,7 +271,7 @@ def _cmoc_data(entry: str) -> str:
         raise ValueError("A Check Mii Out entry number is 12 digits, with or without dashes.")
     down = "Couldn't reach the Check Mii Out Channel right now."
     try:
-        res = _HTTP.post(
+        res = _http_session().post(
             f"{CMOC_BASE_URL}/api/plaza/mii",
             json={"entry_code": entry.replace("-", "")},
             timeout=15,
@@ -333,9 +348,23 @@ def _mii_raw(form_params: dict) -> bytes | None:
             url = _build_mii_url(
                 f"/mii_data/{quote(form_params['nnid'], safe='')}", {"api_id": form_params.get("api_id")}
             )
-            res = _HTTP.get(url, timeout=10)
-            if res.status_code == 200:
-                data = res.json().get("data")
+            res = _http_session().get(url, timeout=10, stream=True)
+            try:
+                if res.status_code == 200:
+                    raw_body = bytearray()
+                    for chunk in res.iter_content(chunk_size=8192):
+                        raw_body.extend(chunk)
+                        if len(raw_body) > 256 * 1024:
+                            raw_body = bytearray()
+                            break
+                    if raw_body:
+                        import json
+
+                        body = json.loads(raw_body.decode("utf-8"))
+                        if isinstance(body, dict):
+                            data = body.get("data")
+            finally:
+                res.close()
         except Exception:
             pass
     if data:
@@ -404,6 +433,7 @@ def _revalidate_client(resp):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     return resp
 
 
@@ -628,6 +658,11 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
         else:
             return None, "Please upload a QR code image or paste scanned QR data."
 
+        if len(raw_bytes) > 512:
+            return None, "That doesn't look like Mii QR data (too large)."
+        if len(raw_bytes) < 0x60:
+            return None, "That doesn't look like Mii QR data (too short)."
+
         try:
             decrypted = _decrypt_mii_qr_bytes(raw_bytes)
         except Exception:
@@ -771,8 +806,8 @@ def decode_qr_raw():
 def decode_qr():
     """Server-side QR decode helper.
     Accepts a raw binary file upload (field name 'qr_file') and returns
-    the decrypted Mii data as hex so the frontend can use it directly.
-    Falls back to returning the raw bytes as hex if decryption fails."""
+    the decrypted Mii data as base64 and hex, or a 400 error if decoding or
+    decryption fails."""
     qr_file = request.files.get("qr_file")
     if not qr_file or not qr_file.filename:
         return jsonify(error="No file uploaded."), 400

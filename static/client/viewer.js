@@ -59,6 +59,7 @@ export function parseStl(buffer) {
 		const o = 84 + i * 50 + 12;  // past the stored normal, often zero
 		for (let k = 0; k < 9; k++) {
 			const v = view.getFloat32(o + k * 4, true);
+			if (!Number.isFinite(v)) throw new Error('Invalid vertex coordinate in STL.');
 			position[b + k] = v;
 			const axis = k % 3;
 			if (v < min[axis]) min[axis] = v;
@@ -84,10 +85,10 @@ function perspective(fovy, aspect, near, far) {
 
 function lookAt(eye, target, up) {
 	let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
-	let l = Math.hypot(zx, zy, zz);
+	let l = Math.hypot(zx, zy, zz) || 1;
 	zx /= l; zy /= l; zz /= l;
 	let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
-	l = Math.hypot(xx, xy, xz);
+	l = Math.hypot(xx, xy, xz) || 1;
 	xx /= l; xy /= l; xz /= l;
 	const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
 	return [
@@ -179,13 +180,14 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 	};
 
 	// The build plate: 10 mm squares under the model, a square past its edge.
-	const step = 10;
+	const rawStep = Math.max(10, Math.ceil(Math.max(size[0], size[1]) / 200) * 10);
+	const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 10;
 	const gx0 = Math.floor(mesh.min[0] / step) * step - step, gx1 = Math.ceil(mesh.max[0] / step) * step + step;
 	const gy0 = Math.floor(mesh.min[1] / step) * step - step, gy1 = Math.ceil(mesh.max[1] / step) * step + step;
 	const gz = mesh.min[2] - radius * 0.002;
 	const lines = [];
-	for (let x = gx0; x <= gx1 + 1e-6; x += step) lines.push(x, gy0, gz, x, gy1, gz);
-	for (let y = gy0; y <= gy1 + 1e-6; y += step) lines.push(gx0, y, gz, gx1, y, gz);
+	for (let x = gx0; x <= gx1 + 1e-6 && lines.length < 12000; x += step) lines.push(x, gy0, gz, x, gy1, gz);
+	for (let y = gy0; y <= gy1 + 1e-6 && lines.length < 24000; y += step) lines.push(gx0, y, gz, gx1, y, gz);
 	const gridData = new Float32Array(lines);
 	const gridCount = lines.length / 3;
 
