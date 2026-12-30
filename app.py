@@ -15,7 +15,7 @@ import threading
 import requests
 from dotenv import load_dotenv
 import sentry_sdk
-from flask import Flask, render_template, request, jsonify, url_for, Response
+from flask import Flask, render_template, request, jsonify, Response
 
 import miidata
 
@@ -279,7 +279,7 @@ def _cmoc_data(entry: str) -> str:
             stream=True,
         )
     except requests.RequestException:
-        raise ValueError(down)
+        raise ValueError(down) from None
     try:
         if res.status_code == 404:
             raise ValueError("No Mii found for that Check Mii Out entry number.")
@@ -299,7 +299,7 @@ def _cmoc_data(entry: str) -> str:
     except ValueError:
         raise
     except (requests.RequestException, UnicodeDecodeError, AttributeError):
-        raise ValueError(down)
+        raise ValueError(down) from None
     finally:
         res.close()
     if not mii or not isinstance(mii, str) or len(mii) > 2048:
@@ -307,7 +307,7 @@ def _cmoc_data(entry: str) -> str:
     try:
         return _cmoc_named(_normalize_mii_data(mii), body.get("nickname"))
     except (ValueError, binascii.Error):
-        raise ValueError(down)
+        raise ValueError(down) from None
 
 
 def _mii_glb_url(params: dict) -> str:
