@@ -20,12 +20,14 @@ def decode(text):
     if len(s) % 2 == 0 and s and all(c in "0123456789abcdefABCDEF" for c in s):
         return bytes.fromhex(s)
     s = s.replace("-", "+").replace("_", "/")
-    return base64.b64decode(s + "=" * (-len(s) % 4))
+    return base64.b64decode(s + "=" * (-len(s) % 4), validate=True)
 
 
 def _studio_decode(data):
     """Mii Studio's URL data: each byte is offset by 7 and XORed with the
     one before it (FFL.js _studioURLObfuscationDecode)."""
+    if not data:
+        return b""
     out = bytearray()
     prev = data[0]
     for b in data[1:]:

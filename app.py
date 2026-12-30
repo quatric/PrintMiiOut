@@ -25,8 +25,6 @@ sentry_dsn = os.environ.get("SENTRY_DSN")
 if sentry_dsn:
     sentry_sdk.init(
         dsn=sentry_dsn,
-        # Add data like request headers and IP for users,
-        # see https://docs.sentry.io/platforms/python/data-management/data-collected/ for more info
         send_default_pii=False,
     )
 
@@ -226,7 +224,9 @@ def _decode_qr_image(file_stream) -> bytes:
     import numpy as np
     import zxingcpp
 
-    file_bytes = np.frombuffer(file_stream.read(), np.uint8)
+    file_bytes = np.frombuffer(file_stream.read(2 * 1024 * 1024 + 1), np.uint8)
+    if len(file_bytes) > 2 * 1024 * 1024:
+        raise ValueError("Image is too large (max 2 MB).")
     try:
         img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
     except cv2.error:  # Empty, or over the pixel limit
@@ -640,6 +640,8 @@ def _parse_form() -> tuple[tuple[dict, dict] | None, str | None]:
         else:
             return None, "No Mii data provided."
         # The data rides in a GET URL; real Mii files are under 150 bytes.
+        if not api_params["data"]:
+            return None, "No Mii data provided."
         if len(api_params["data"]) > 1024:
             return None, "That doesn't look like Mii data (too large)."
         if (

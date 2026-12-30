@@ -242,7 +242,7 @@ export function viewModel(container, buffer, { color = '#8fd14f', label = '3D vi
 		// A light over the viewer's shoulder, so the side facing them is lit.
 		const right = [Math.cos(view.yaw), Math.sin(view.yaw), 0];
 		let light = toEye.map((v, i) => v + right[i] * 0.45 + (i === 2 ? 0.7 : 0));
-		const ll = Math.hypot(...light);
+		const ll = Math.hypot(...light) || 1;
 		light = light.map(v => v / ll);
 
 		gl.useProgram(lineProgram);

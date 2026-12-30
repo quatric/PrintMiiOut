@@ -49,6 +49,7 @@ async function print({ make, photo, head, mask, font, options }) {
 }
 
 self.onmessage = async (event) => {
+	if (!event.data) return;
 	if (event.data.print) {
 		try {
 			const { pdf, previews, pages } = await print(event.data.print);

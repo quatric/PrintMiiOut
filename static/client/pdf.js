@@ -206,6 +206,7 @@ export class PdfDocument {
 				bitmaps.set(im.name, await createImageBitmap(new ImageData(rgba, im.width, im.height)));
 			}
 			for (const page of this.pages.slice(0, max)) {
+				if (!(page.w > 0) || !(page.h > 0)) continue;
 				const scale = width / page.w;
 				const canvas = new OffscreenCanvas(Math.round(page.w * scale), Math.round(page.h * scale));
 				const ctx = canvas.getContext('2d');

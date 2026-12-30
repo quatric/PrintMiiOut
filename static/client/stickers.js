@@ -163,7 +163,7 @@ class Lettering {
 	 *  than maxW; align 'left' starts it at cx instead. Returns its width. */
 	horizontal(p, text, cx, cy, size, maxW, color, align = 'center') {
 		const line = this.line(text);
-		if (!line) return 0;
+		if (!line || !(line.advance > 0)) return 0;
 		const s = Math.min(size, maxW / line.advance);
 		const [lo, hi] = Lettering.extent(line);
 		const w = line.advance * s;
@@ -181,6 +181,7 @@ class Lettering {
 		if (!line) return;
 		const cells = line.glyphs.map(g => (g.advance >= 0.9 ? 1 : 0.86));
 		const total = cells.reduce((a, b) => a + b, 0);
+		if (!(total > 0)) return;
 		const s = Math.min(size, (bottom - top) / total);
 		let y = top + (bottom - top - total * s) / 2;
 		p.fillColor(color);
@@ -206,12 +207,13 @@ class Lettering {
 	 *  them facing out. radius is the middle of the letters. */
 	arc(p, text, cx, cy, radius, size, maxSpan, color, top = false) {
 		const line = this.line(text);
-		if (!line) return;
+		if (!line || !(line.advance > 0)) return;
 		const [lo, hi] = Lettering.extent(line);
 		let s = Math.min(size, (maxSpan * radius) / line.advance);
 		const mid = (lo + hi) / 2;
 		// The baseline sits half the letters' height inside or outside the middle.
 		const base = top ? radius - mid * s : radius + mid * s;
+		if (!(base > 0)) return;
 		const span = (line.advance * s) / base;
 		p.fillColor(color);
 		for (const g of line.glyphs) {

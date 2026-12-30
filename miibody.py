@@ -85,6 +85,8 @@ class GLB:
     def __init__(self, path):
         with open(path, "rb") as fh:
             data = fh.read()
+        if len(data) < 12:
+            raise ValueError(f"{path} is truncated")
         magic, _version, _length = struct.unpack_from("<4sII", data, 0)
         if magic != b"glTF":
             raise ValueError(f"{path} is not a GLB file")
@@ -92,7 +94,11 @@ class GLB:
         self.json = None
         self.bin = b""
         while at < len(data):
+            if at + 8 > len(data):
+                raise ValueError(f"{path} has a truncated chunk header")
             size, kind = struct.unpack_from("<I4s", data, at)
+            if at + 8 + size > len(data):
+                raise ValueError(f"{path} has a truncated chunk")
             chunk = data[at + 8 : at + 8 + size]
             if kind == b"JSON":
                 self.json = json.loads(chunk)
@@ -107,6 +113,8 @@ class GLB:
         dtype, norm = _COMPONENTS[acc["componentType"]]
         width = _WIDTH[acc["type"]]
         count = acc["count"]
+        if count == 0:
+            return np.empty((0, width), dtype=np.float64 if acc.get("normalized") or norm is None else dtype)
         view = self.json["bufferViews"][acc["bufferView"]]
         start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
         item = np.dtype(dtype).itemsize * width
