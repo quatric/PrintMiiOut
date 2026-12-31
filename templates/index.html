@@ -1169,6 +1169,7 @@
     return btoa(chunks.join(''));
   }
   let uploadedFileB64 = null;
+  let uploadedFileName = '';
   let fileReadGen = 0;
   document.getElementById('data-file').addEventListener('change', async e => {
     const gen = ++fileReadGen;
@@ -1176,10 +1177,18 @@
     if (!file || file.size > 512) { uploadedFileB64 = null; return; }
     try {
       const b64 = await fileToBase64(file);
-      if (gen === fileReadGen) uploadedFileB64 = b64;
+      if (gen === fileReadGen) { uploadedFileB64 = b64; uploadedFileName = file.name; }
     } catch (_) {
       if (gen === fileReadGen) uploadedFileB64 = null;
     }
+  });
+
+  // Pasting replaces a chosen file, which would otherwise win over the text.
+  document.getElementById('data-text').addEventListener('input', e => {
+    if (!e.target.value.trim()) return;
+    fileReadGen++;
+    uploadedFileB64 = null;
+    document.getElementById('data-file').value = '';
   });
 
   // ── QR decoding (client-side via jsQR, AES-CCM on the server) ─────────────
@@ -1429,6 +1438,7 @@
     if (btnSubmit.disabled || !canBuild) return;
     hideError();
     btnSubmit.disabled = true;
+    saveForm();  // in case the build takes the tab down with it
 
     const fd = new FormData();
     fd.append('input_type', activeTab);
@@ -1557,6 +1567,8 @@
             : 'Your 3D Mii STL file has been generated successfully.';
       resetSend(built.file, printed);
       setStage('result');
+      // So the browser's Back button returns to the filled-in form.
+      if (!history.state?.result) history.pushState({ result: true }, '');
       showPreview(built, printed);
     } catch (err) {
       setStage('input');
@@ -1637,7 +1649,7 @@
   }
 
   // ── Start over ────────────────────────────────────────────────────────────
-  document.getElementById('btn-again').addEventListener('click', () => {
+  function backToForm() {
     clearPreview();
     resetSend(null);
     if (builtUrl) {
@@ -1646,10 +1658,14 @@
     }
     setStage('input');
     btnSubmit.disabled = false;
-    uploadedFileB64 = null;
-    document.getElementById('data-file').value = '';
-    document.getElementById('data-text').value = '';
     lookUpMii();
+  }
+  document.getElementById('btn-again').addEventListener('click', () => {
+    if (history.state?.result) history.back();
+    else backToForm();
+  });
+  addEventListener('popstate', e => {
+    if (!e.state?.result && document.body.dataset.stage === 'result') backToForm();
   });
 
   // ── Official Miis stroll along the header ─────────────────────────────────
@@ -1777,6 +1793,58 @@
     if (activeTab === 'qr') lookUpMii();
   }).observe(qrStatus, { attributes: true, attributeFilter: ['data-state'] });
   expressionSelect.addEventListener('change', paintAvatars);
+
+  // ── Keep the form across Back and reload, for this tab only ──────────────
+  const FORM_KEY = 'printmiiout-form';
+  const TEXT_FIELDS = ['nnid-input', 'pnid-input', 'data-text', 'cmoc-input', 'expression', 'text'];
+  function saveForm() {
+    const state = {
+      tab: activeTab,
+      choice,
+      sizes,
+      fields: Object.fromEntries(TEXT_FIELDS.map(id => [id, document.getElementById(id).value])),
+      sponge: spongeInput.value,
+      sheet: sheetSelect.value,
+      qr: qrDecodedData.value,
+      file: uploadedFileB64 ? { name: uploadedFileName, b64: uploadedFileB64 } : null,
+    };
+    try { sessionStorage.setItem(FORM_KEY, JSON.stringify(state)); } catch (_) {}
+  }
+  function restoreForm() {
+    let state = null;
+    try { state = JSON.parse(sessionStorage.getItem(FORM_KEY)); } catch (_) {}
+    if (!state) return;
+    // The tab first: leaving the QR tab clears the decoded code.
+    document.querySelector(`.tab-btn[data-tab="${state.tab}"]`)?.click();
+    for (const [id, value] of Object.entries(state.fields || {})) {
+      if (TEXT_FIELDS.includes(id)) document.getElementById(id).value = value;
+    }
+    Object.assign(sizes, state.sizes);
+    for (const [key, value] of Object.entries(state.choice || {})) {
+      document.querySelector(`.gender-btn[data-${key}="${value}"]`)?.click();
+    }
+    document.activeElement?.blur();
+    spongeInput.value = state.sponge || '0';
+    spongeInput.dispatchEvent(new Event('input'));
+    if (state.sheet) listSheets().then(() => { sheetSelect.value = state.sheet; showSheetNote(); });
+    if (state.qr) {
+      qrDecodedData.value = state.qr;
+      setQrStatus('✓ Your QR code from before is loaded. Choose another image to replace it.', 'ok');
+    }
+    if (state.file) {
+      uploadedFileB64 = state.file.b64;
+      uploadedFileName = state.file.name;
+      try {
+        const bytes = Uint8Array.from(atob(state.file.b64), c => c.charCodeAt(0));
+        const files = new DataTransfer();
+        files.items.add(new File([bytes], state.file.name));
+        document.getElementById('data-file').files = files.files;
+      } catch (_) {}  // the bytes are still sent from uploadedFileB64
+    }
+  }
+  if (history.state?.result) history.replaceState(null, '');  // the model did not survive the reload
+  restoreForm();
+  addEventListener('pagehide', saveForm);
   lookUpMii();
 
   // ── Dark mode follows the device until someone picks with the toggle ────
