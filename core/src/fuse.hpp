@@ -90,15 +90,17 @@ struct Voxels {
 /** voxel: grid spacing. Every part's triangles count; a part needs no
  *  particular orientation or closure, but gaps wider than about half a
  *  voxel let the outside in. */
-/** fillPockets: outside space walled in on every side but underneath (inside
- *  a head, behind hair that stops short of the face) counts as solid. */
-Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn& log, bool fillPockets = false);
+/** pocketParts: that many of the first parts (a head) are also solid
+ *  inside: outside space they wall in on every side but underneath (behind
+ *  hair that stops short of the face) counts as solid. */
+Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn& log, size_t pocketParts = 0);
 
 /** The voxels' surface, with sockets and carves cut into it. */
 Mesh contour(Voxels& voxels, const LogFn& log, const FuseExtras& extras = {});
 
 /** voxelize, then contour. */
-Mesh fuse(const std::vector<const Mesh*>& parts, double voxel, const LogFn& log, const FuseExtras& extras = {});
+Mesh fuse(const std::vector<const Mesh*>& parts, double voxel, const LogFn& log, const FuseExtras& extras = {},
+          size_t pocketParts = 0);
 
 /** Drop islands smaller than minFraction of the largest one's volume.
  *  Returns how many were dropped. */

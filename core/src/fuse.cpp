@@ -142,7 +142,7 @@ double Voxels::room(const V3& mouth, const V3& a, double r, double maxDepth, con
 	return std::min(maxDepth, std::min(ring - wall, centre - r - wall));
 }
 
-Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn& log, bool fillPockets) {
+Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn& log, size_t pocketParts) {
 	Voxels g;
 	V3 lo(1e300, 1e300, 1e300), hi(-1e300, -1e300, -1e300);
 	size_t triCount = 0;
@@ -179,7 +179,11 @@ Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn
 	dist.assign(N, kFar);
 	const double toQ = g.toQ = 65534.0 / band;
 	const double band2 = band * band;
-	for (const Mesh* m : parts) {
+	// Where the walls of the parts that bound pockets are: taken before the
+	// rest are added, so a neck or a pair of glasses never encloses anything.
+	std::vector<bool> pocketWall;
+	for (size_t part = 0; part < parts.size(); part++) {
+		const Mesh* m = parts[part];
 		for (const Tri& t : m->f) {
 			const V3 &a = m->v[t[0]], &b = m->v[t[1]], &c = m->v[t[2]];
 			V3 tlo = vmin(a, vmin(b, c)), thi = vmax(a, vmax(b, c));
@@ -206,6 +210,10 @@ Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn
 						if (q < dist[row + i]) dist[row + i] = q;
 					}
 				}
+		}
+		if (part + 1 == pocketParts) {
+			pocketWall.resize(N);
+			for (size_t idx = 0; idx < N; idx++) pocketWall[idx] = dist[idx] <= uint16_t(wall * toQ);
 		}
 	}
 	const uint16_t wallQ = g.wallQ = uint16_t(wall * toQ);
@@ -246,34 +254,38 @@ Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn
 	// Everything reachable from the grid's edge without crossing a surface
 	// is outside; the rest, enclosed or near a surface, is solid.
 	flood(wallQ, kOutside);
-	if (fillPockets) {
-		// Each outside voxel: which of -x, +x, -y, +y, +z has a wall somewhere along it.
+	// A pocket is outside, but has a wall somewhere along -x, +x, -y, +y and
+	// +z: the space between a hairstyle and the back of the head, reached
+	// through a slit at the nape. Only downwards is left out of the test, as
+	// that is where such a space opens.
+	std::vector<size_t> pockets;
+	if (!pocketWall.empty()) {
+		// Each voxel: which of those directions has a wall.
 		std::vector<uint8_t> walled(N, 0);
-		auto wallAt = [&](size_t idx) { return !(state[idx] & kOutside); };
+		auto sweep = [&](size_t start, ptrdiff_t stride, int count, uint8_t bit) {
+			bool seen = false;
+			for (int i = 0; i < count; i++) {
+				const size_t idx = size_t(ptrdiff_t(start) + stride * i);
+				if (seen) walled[idx] |= bit;
+				seen = seen || pocketWall[idx];
+			}
+		};
 		for (int k = 0; k < nz; k++)
 			for (int j = 0; j < ny; j++) {
-				bool seen = false;
-				for (int i = 0; i < nx; i++) seen = (walled[at(i, j, k)] |= seen ? 1 : 0, seen || wallAt(at(i, j, k)));
-				seen = false;
-				for (int i = nx - 1; i >= 0; i--) seen = (walled[at(i, j, k)] |= seen ? 2 : 0, seen || wallAt(at(i, j, k)));
+				sweep(at(0, j, k), ptrdiff_t(sx), nx, 1);
+				sweep(at(nx - 1, j, k), -ptrdiff_t(sx), nx, 2);
 			}
 		for (int k = 0; k < nz; k++)
 			for (int i = 0; i < nx; i++) {
-				bool seen = false;
-				for (int j = 0; j < ny; j++) seen = (walled[at(i, j, k)] |= seen ? 4 : 0, seen || wallAt(at(i, j, k)));
-				seen = false;
-				for (int j = ny - 1; j >= 0; j--) seen = (walled[at(i, j, k)] |= seen ? 8 : 0, seen || wallAt(at(i, j, k)));
+				sweep(at(i, 0, k), ptrdiff_t(sy), ny, 4);
+				sweep(at(i, ny - 1, k), -ptrdiff_t(sy), ny, 8);
 			}
 		for (int j = 0; j < ny; j++)
-			for (int i = 0; i < nx; i++) {
-				bool seen = false;
-				for (int k = nz - 1; k >= 0; k--) seen = (walled[at(i, j, k)] |= seen ? 16 : 0, seen || wallAt(at(i, j, k)));
-			}
-		size_t filled = 0;
+			for (int i = 0; i < nx; i++) sweep(at(i, j, nz - 1), -ptrdiff_t(sz), nz, 16);
 		for (size_t idx = 0; idx < N; idx++)
-			if ((state[idx] & kOutside) && walled[idx] == 31) state[idx] &= ~kOutside, filled++;
+			if ((state[idx] & kOutside) && walled[idx] == 31) pockets.push_back(idx);
 		char buf[96];
-		std::snprintf(buf, sizeof buf, "Filled %zu voxels of pockets", filled);
+		std::snprintf(buf, sizeof buf, "Filled %zu voxels of pockets", pockets.size());
 		if (log) log(buf);
 	}
 	// A passage only a little wider than the wall would print as a row of
@@ -284,7 +296,12 @@ Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn
 	// rest of the outside, the narrow passages, is filled. g is the distance
 	// to that region, from each of its voxels' own margin past the limit,
 	// so it is smooth and the caps it makes in the passages come out round.
+	// Pockets are kept out of this fill, so they are filled like the narrow
+	// passages, with a smooth cap where they open.
+	std::vector<bool> inPocket(pockets.empty() ? 0 : N);
+	for (size_t idx : pockets) state[idx] &= ~kOutside, inPocket[idx] = true;
 	flood(wideQ, kOpen);
+	for (size_t idx : pockets) state[idx] |= kOutside;
 	// The ball samples overestimate g by up to about this much (they see the
 	// wide region's edge only at voxel centres), so allow for it: an open
 	// surface must never take the cap's value.
@@ -313,7 +330,9 @@ Voxels voxelize(const std::vector<const Mesh*>& parts, double voxel, const LogFn
 					double g = 3.0 * voxel;
 					for (const Off& o : ball) {
 						size_t y = size_t(ptrdiff_t(idx) + o.d);
-						if (!(state[y] & kOpen)) continue;
+						// A pocket voxel the cap opens opens no others, or the pocket
+						// would empty out one voxel after the next.
+						if (!(state[y] & kOpen) || (!inPocket.empty() && inPocket[y])) continue;
 						g = std::min(g, o.len - (uOf(y) - wide));
 					}
 					gq[idx] = uint16_t(std::clamp((g + voxel) * gScale, 0.0, 65534.0));
@@ -598,8 +617,9 @@ Mesh contour(Voxels& g, const LogFn& log, const FuseExtras& extras) {
 	return out;
 }
 
-Mesh fuse(const std::vector<const Mesh*>& parts, double voxel, const LogFn& log, const FuseExtras& extras) {
-	Voxels g = voxelize(parts, voxel, log);
+Mesh fuse(const std::vector<const Mesh*>& parts, double voxel, const LogFn& log, const FuseExtras& extras,
+          size_t pocketParts) {
+	Voxels g = voxelize(parts, voxel, log, pocketParts);
 	return contour(g, log, extras);
 }
 

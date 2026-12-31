@@ -446,7 +446,7 @@ Mesh splitFigure(std::vector<Mesh>& headParts, Mesh& body, const Body& skeleton,
 	enum { kHead, kLeftArm, kRightArm, kTorso, kLegs };
 	const char* names[5] = {"Head", "Left arm", "Right arm", "Torso", "Legs"};
 	std::vector<Voxels> grids;
-	grids.push_back(voxelize(headInputs, voxel, log));
+	grids.push_back(voxelize(headInputs, voxel, log, 1));
 	grids.push_back(voxelize({&arms[0]}, voxel, log));
 	grids.push_back(voxelize({&arms[1]}, voxel, log));
 	grids.push_back(voxelize({&body}, voxel, log));
@@ -797,7 +797,7 @@ Mesh bobblehead(std::vector<Mesh>& headParts, Mesh& body, double unit, const Opt
 	// The head on its grid: its centre of mass, and where there is room.
 	std::vector<const Mesh*> headInputs;
 	for (const Mesh& m : headParts) headInputs.push_back(&m);
-	Voxels headGrid = voxelize(headInputs, voxel, log, true);  // solid behind short hair, for the pivot
+	Voxels headGrid = voxelize(headInputs, voxel, log, 1);  // solid behind short hair, for the pivot
 	V3 com;
 	{
 		double count = 0;
@@ -1603,7 +1603,8 @@ std::vector<uint8_t> generate(Bytes headBytes, Bytes maskBytes, Bytes bodyBytes,
 	for (const Mesh& m : pieces) refs.push_back(&m);
 	const double vph = (std::isfinite(o.voxelsPerHead) && o.voxelsPerHead > 0) ? o.voxelsPerHead : 240.0;
 	const double voxel = unit / vph;
-	Mesh solid = fuse(refs, voxel, log, extras);
+	// The head comes first, and is solid behind its hair.
+	Mesh solid = fuse(refs, voxel, log, extras, 1);
 	if (!o.mmu) pieces.clear();  // painting needs them; otherwise free them for what follows
 	std::snprintf(buf, sizeof buf, "Fused: %zu triangles", solid.f.size());
 	log(buf);
